@@ -39,6 +39,7 @@ def compute_anchor_voronoi_mask(
     voronoi_mask: np.ndarray,         # (N_tile, H, W) bool
     rel_k: RelationType,
     cfg: MACEConfig,
+    vor_t: Optional[torch.Tensor] = None,
 ) -> torch.Tensor:
     """
     Compute boolean active patch mask Omega_{H_k}^{vor} of shape (N_tile, H, W).
@@ -55,8 +56,8 @@ def compute_anchor_voronoi_mask(
         # intrinsic_attr: no dilation to avoid background spillover
         m_dilated = m_norm
 
-    vor_t = torch.from_numpy(voronoi_mask).to(patch_feats.device)
-    return (m_dilated >= cfg.mask_threshold) & vor_t
+    vor_tensor = vor_t if vor_t is not None else torch.from_numpy(voronoi_mask).to(patch_feats.device)
+    return (m_dilated >= cfg.mask_threshold) & vor_tensor
 
 
 def evaluate_raw_1x1_max(
@@ -64,18 +65,23 @@ def evaluate_raw_1x1_max(
     target_emb: torch.Tensor,         # (D,)
     active_mask: Optional[torch.Tensor],  # (N_tile, H, W) bool, or None for full Voronoi
     voronoi_mask: np.ndarray,         # (N_tile, H, W) bool
+    vor_t: Optional[torch.Tensor] = None,
 ) -> Tuple[Optional[float], int]:
     """
-    Evaluate unscaled 1x1 cosine max inside Omega_{H_k}^{vor}:
-      s_b^* = max_{j in Omega} <p_j, e_b>.
-    Returns (s_b_star, m_act). If Omega is empty, returns (None, 0).
+    Evaluate spatial-support 1x1 cosine score (0.5*top1 + 0.5*top2, fallback top1 if m_act == 1)
+    inside Omega_{H_k}^{vor}. Returns (score, m_act). If Omega is empty, returns (None, 0).
     """
-    vor_t = torch.from_numpy(voronoi_mask).to(patch_feats.device)
-    omega = vor_t if active_mask is None else (active_mask & vor_t)
+    vor_tensor = vor_t if vor_t is not None else torch.from_numpy(voronoi_mask).to(patch_feats.device)
+    omega = vor_tensor if active_mask is None else (active_mask & vor_tensor)
     m_act = int(omega.sum().item())
     if m_act == 0:
         return None, 0
 
     sims = torch.matmul(patch_feats.float(), target_emb.float().view(-1))  # (N_tile, H, W)
-    max_val = float(sims[omega].max().item())
-    return max_val, m_act
+    vals = sims[omega]
+    if m_act >= 2:
+        top2 = torch.topk(vals, k=2).values
+        score_val = float((0.5 * top2[0] + 0.5 * top2[1]).item())
+    else:
+        score_val = float(vals.max().item())
+    return score_val, m_act

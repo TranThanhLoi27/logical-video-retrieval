@@ -93,46 +93,65 @@ class CalibrationRefBank:
         device = self.cls_q.device
         idx_tensor = torch.tensor(neg_indices, dtype=torch.long, device=device)
 
-        # Trim top outliers among caption-negative samples (use stronger 15% trim when captions are empty)
+        # Trim positive outliers among negative pool; without captions use left-half MAD
+        # so rare concepts keep clean hard negatives while common concepts trim real positives.
         has_captions = any(bool(c) for c in self.captions)
-        trim_frac = self.top_trim_frac if has_captions else max(self.top_trim_frac, 0.15)
-        if text_emb_cls is not None and len(idx_tensor) > self.min_neg_samples and trim_frac > 0:
+        if text_emb_cls is not None and len(idx_tensor) > self.min_neg_samples:
             cls_scores = self._compute_cls_max_for_indices(idx_tensor, text_emb_cls)
-            keep_k = max(self.min_neg_samples, int(len(idx_tensor) * (1.0 - trim_frac)))
-            _, sorted_pos = torch.sort(cls_scores, descending=False)
-            idx_tensor = idx_tensor[sorted_pos[:keep_k]]
+            n_cur = len(idx_tensor)
+            if has_captions:
+                trim_frac = self.top_trim_frac
+            else:
+                med = float(cls_scores.median().item())
+                left = med - cls_scores[cls_scores <= med]
+                sig_left = 1.4826 * float(left.median().item()) if left.numel() > 0 else 0.02
+                sig_left = max(sig_left, 1e-4)
+                outlier_frac = float((cls_scores > (med + 1.9 * sig_left)).float().mean().item())
+                trim_frac = min(0.30, max(0.04, outlier_frac))
+            if trim_frac > 0:
+                keep_k = max(self.min_neg_samples, int(n_cur * (1.0 - trim_frac)))
+                _, sorted_pos = torch.sort(cls_scores, descending=False)
+                idx_tensor = idx_tensor[sorted_pos[:keep_k]]
 
         self._neg_idx_cache[key] = idx_tensor
         return idx_tensor
 
     @torch.inference_mode()
     def _compute_cls_max_for_indices(
-        self, indices: torch.Tensor, text_emb: torch.Tensor
+        self, indices: torch.Tensor, text_emb: torch.Tensor, blend_mean_max: bool = False
     ) -> torch.Tensor:
-        """Compute max_u <v^(u), text_emb> over tiles for given RefBank indices."""
+        """Compute tile-pooled <v^(u), text_emb> over tiles for given RefBank indices."""
         n = len(indices)
         out = torch.empty(n, dtype=torch.float32, device=indices.device)
         t_vec = text_emb.float().view(-1)
         for start in range(0, n, self.chunk_size):
             batch_idx = indices[start : start + self.chunk_size]
             c_deq = dequantize_int8(self.cls_q[batch_idx], self.cls_scale[batch_idx])  # (B, T, D)
-            sims = torch.matmul(c_deq, t_vec)  # (B, T)
             t_lens = self.cls_valid_len[batch_idx].unsqueeze(1)
-            t_range = torch.arange(sims.shape[1], device=sims.device).unsqueeze(0)
-            sims = sims.masked_fill(t_range >= t_lens, -1e4)
-            out[start : start + self.chunk_size] = sims.max(dim=1).values
+            t_range = torch.arange(c_deq.shape[1], device=c_deq.device).unsqueeze(0)
+            valid = t_range < t_lens
+            sims = torch.matmul(c_deq, t_vec).masked_fill(~valid, -1e4)  # (B, T)
+            sim_max = sims.max(dim=1).values
+            if blend_mean_max:
+                masked_vecs = c_deq * valid.unsqueeze(-1)
+                mean_vecs = masked_vecs.sum(dim=1) / valid.sum(dim=1, keepdim=True).clamp(min=1)
+                mean_vecs = torch.nn.functional.normalize(mean_vecs, dim=-1)
+                sim_mean = torch.matmul(mean_vecs, t_vec)
+                out[start : start + self.chunk_size] = 0.5 * sim_mean + 0.5 * sim_max
+            else:
+                out[start : start + self.chunk_size] = sim_max
         return out
 
     @torch.inference_mode()
     def compute_cls_stats(
-        self, concept: str, text_emb: torch.Tensor
+        self, concept: str, text_emb: torch.Tensor, blend_mean_max: bool = False
     ) -> Tuple[float, float, torch.Tensor]:
         """Return (mu, sigma, null_scores) on B_ref^(-concept) for [CLS]."""
-        key = concept.lower().strip()
+        key = f"{concept.lower().strip()}::{'blend' if blend_mean_max else 'max'}"
         if key in self._cls_stats_cache:
             return self._cls_stats_cache[key]
         neg_idx = self.get_negative_indices(concept, text_emb)
-        scores = self._compute_cls_max_for_indices(neg_idx, text_emb)
+        scores = self._compute_cls_max_for_indices(neg_idx, text_emb, blend_mean_max=blend_mean_max)
         mu = float(scores.mean().item())
         sigma = max(float(scores.std(unbiased=False).item()), 1e-4)
         res = (mu, sigma, scores)
@@ -172,7 +191,7 @@ class CalibrationRefBank:
     def compute_patch_frame_max_null(
         self, concept: str, text_emb: torch.Tensor
     ) -> torch.Tensor:
-        """Compute frame-level max 1x1 cosine scores on B_ref^(-concept) in chunks."""
+        """Compute frame-level spatial-support (0.5*top1 + 0.5*top2) 1x1 cosine scores on B_ref^(-concept)."""
         key = concept.lower().strip()
         if key in self._frame_max_null_cache:
             return self._frame_max_null_cache[key]
@@ -188,7 +207,13 @@ class CalibrationRefBank:
             p_lens = self.patch_valid_len[batch_idx].unsqueeze(1)
             p_range = torch.arange(sims.shape[1], device=sims.device).unsqueeze(0)
             sims = sims.masked_fill(p_range >= p_lens, -1e4)
-            out[start : start + self.chunk_size] = sims.max(dim=1).values
+            if sims.shape[1] >= 2:
+                top2 = torch.topk(sims, k=2, dim=1).values
+                has_two = p_lens.squeeze(1) >= 2
+                frame_sc = torch.where(has_two, 0.5 * top2[:, 0] + 0.5 * top2[:, 1], top2[:, 0])
+            else:
+                frame_sc = sims[:, 0]
+            out[start : start + self.chunk_size] = frame_sc
         self._frame_max_null_cache[key] = out
         return out
 

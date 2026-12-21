@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from PIL import Image
 
 from .calibration_bank import CalibrationRefBank
@@ -39,6 +41,7 @@ class FrameItem:
     lb_feat: Optional[torch.Tensor] = None      # (D_lb,)
     voronoi_centers: Optional[List[Tuple[float, float]]] = None
     size: Optional[Tuple[int, int]] = None
+    _vor_t: Optional[torch.Tensor] = None
 
 
 class MACEVRPipeline:
@@ -58,12 +61,24 @@ class MACEVRPipeline:
         self.decomposer = decomposer or QueryDecomposer(gguf_path=cfg.qwen_gguf_path)
         self.lb_text_encoder = lb_text_encoder
         self._cls_pack_cache: Dict[Tuple[int, int], Tuple[torch.Tensor, torch.Tensor]] = {}
+        self._patch_gpu_cache: "OrderedDict[int, torch.Tensor]" = OrderedDict()
+        self._patch_gpu_limit = 1500
+        if torch.cuda.is_available():
+            try:
+                vram_gb = torch.cuda.get_device_properties(self.extractor.device).total_memory / (1024 ** 3)
+                self._patch_gpu_limit = 4500 if vram_gb >= 12.0 else 1500
+            except Exception:
+                pass
 
     def _prepare_query_vectors(self, parsed: ParsedQuery) -> Tuple[
         Optional[torch.Tensor], Optional[Tuple[float, float, torch.Tensor]], List[Dict[str, object]]
     ]:
         e_A = self.extractor.encode_text([parsed.A])[0] if parsed.A else None
-        a_stats = self.ref_bank.compute_cls_stats(parsed.A, e_A) if (parsed.A and e_A is not None) else None
+        a_stats = (
+            self.ref_bank.compute_cls_stats(parsed.A, e_A, blend_mean_max=True)
+            if (parsed.A and e_A is not None)
+            else None
+        )
 
         constraint_vecs: List[Dict[str, object]] = []
         for c in parsed.constraints:
@@ -131,9 +146,19 @@ class MACEVRPipeline:
         Run Stage 2 ClearCLIP + Calibration + Noisy-OR on a single frame.
         Returns: (S(I_t), V_total(I_t), p_A_cls, z_A_cls).
         """
+        dev = self.extractor.device
+        fid = id(frame)
         if frame.patch_feats is not None and frame.cls_feats is not None and frame.vor_mask is not None:
-            cls_feats = frame.cls_feats.to(self.extractor.device)
-            patch_feats = frame.patch_feats.to(self.extractor.device)
+            cls_feats = frame.cls_feats.to(dev)
+            if fid in self._patch_gpu_cache:
+                patch_feats = self._patch_gpu_cache[fid]
+                self._patch_gpu_cache.move_to_end(fid)
+            else:
+                patch_feats = frame.patch_feats.to(dev)
+                if patch_feats.device.type == "cuda":
+                    self._patch_gpu_cache[fid] = patch_feats
+                    while len(self._patch_gpu_cache) > self._patch_gpu_limit:
+                        self._patch_gpu_cache.popitem(last=False)
             vor_mask = frame.vor_mask
         else:
             assert frame.image is not None
@@ -149,12 +174,24 @@ class MACEVRPipeline:
             frame.cls_feats = cls_feats.cpu()
             frame.patch_feats = patch_feats.cpu()
             frame.vor_mask = vor_mask
+            if patch_feats.device.type == "cuda":
+                self._patch_gpu_cache[fid] = patch_feats
+                while len(self._patch_gpu_cache) > self._patch_gpu_limit:
+                    self._patch_gpu_cache.popitem(last=False)
+
+        if frame._vor_t is None or frame._vor_t.device != patch_feats.device:
+            frame._vor_t = torch.from_numpy(vor_mask).to(patch_feats.device)
+        vor_t = frame._vor_t
 
         p_a_cls = 1.0
         z_a_cls = 0.0
         if parsed.A and e_A is not None and a_stats is not None:
             mu_a, sig_a, null_a = a_stats
-            sim_a = float(torch.matmul(cls_feats.float(), e_A.float().view(-1)).max().item())
+            cls_f32 = cls_feats.float()
+            e_a_f32 = e_A.float().view(-1)
+            s_max_a = float(torch.matmul(cls_f32, e_a_f32).max().item())
+            s_mean_a = float(torch.dot(F.normalize(cls_f32.mean(dim=0), dim=-1), e_a_f32).item())
+            sim_a = 0.5 * s_mean_a + 0.5 * s_max_a
             p_a_cls = CalibrationRefBank.empirical_p_value(sim_a, null_a)
             z_a_cls = (sim_a - mu_a) / sig_a
 
@@ -177,6 +214,7 @@ class MACEVRPipeline:
                     vor_mask,
                     c.rel_k,
                     self.cfg,
+                    vor_t=vor_t,
                 )
                 if int(active_mask.sum().item()) == 0:
                     h_sim_cls = float(
@@ -216,7 +254,7 @@ class MACEVRPipeline:
                     elif self.cfg.dual_scale_global_cls and not c.H_k:
                         # Dual-Scale Spatial (1x1 ClearCLIP) + Holistic ([CLS]) for unanchored global scenes/actions
                         r_b = c_info["r_vecs"][b_idx]
-                        s_star, _ = evaluate_raw_1x1_max(patch_feats, r_b, active_mask, vor_mask)
+                        s_star, _ = evaluate_raw_1x1_max(patch_feats, r_b, active_mask, vor_mask, vor_t=vor_t)
                         p_patch = (
                             1.0
                             if s_star is None
@@ -230,7 +268,7 @@ class MACEVRPipeline:
                         p_min_stat = min(1.0, (2.0 * l_k) / (1.0 + n_neg_min))
                     else:
                         r_b = c_info["r_vecs"][b_idx]
-                        s_star, _ = evaluate_raw_1x1_max(patch_feats, r_b, active_mask, vor_mask)
+                        s_star, _ = evaluate_raw_1x1_max(patch_feats, r_b, active_mask, vor_mask, vor_t=vor_t)
                         if s_star is None:
                             p_raw = 1.0
                         else:
@@ -271,10 +309,10 @@ class MACEVRPipeline:
             v_list.append(v_k)
 
         if parsed.A:
-            z_clamped = max(-3.0, min(6.0, float(z_a_cls)))
+            z_clamped = max(-3.0, min(8.0, float(z_a_cls)))
             s_pos = float(
-                0.65 * torch.sigmoid(torch.tensor(0.6 * (z_clamped - 1.5))).item()
-                + 0.08 * z_clamped
+                0.5 * torch.sigmoid(torch.tensor(0.5 * z_clamped)).item()
+                + 0.22 * z_clamped
             )
         else:
             if min_p_eff_all > self.cfg.tau_p:
@@ -322,15 +360,21 @@ class MACEVRPipeline:
         for idx, f in enumerate(frames):
             vid_to_indices.setdefault(f.video_id, []).append(idx)
 
-        # Stage 1 video-level ranking
+        # Stage 1 video-level ranking (temporal mean + top-1/3 pooling for Retrieval stability)
         vid_s1_scores: List[Tuple[str, float]] = []
+        vid_s1_pos_map: Dict[str, float] = {}
         p_stage1 = np.maximum(0.0, z_k_mat.max(axis=1) - self.cfg.stage1_z_threshold) if z_k_mat.shape[1] > 0 else np.zeros(len(frames))
         for vid, idxs in vid_to_indices.items():
+            a_vals = s_a_cls[idxs]
+            k_top = min(len(a_vals), max(2, len(a_vals) // 3))
+            top_k_mean = float(np.mean(np.sort(a_vals)[-k_top:]))
+            s_vid_a = 0.5 * float(np.mean(a_vals)) + 0.5 * top_k_mean
+            vid_s1_pos_map[vid] = s_vid_a
             if mode == "exists":
                 v_s1 = float(np.max(s1_exists[idxs]))
             else:
                 if parsed.A:
-                    v_s1 = float(np.max(s_a_cls[idxs]) - self.cfg.alpha_steer * np.max(p_stage1[idxs]))
+                    v_s1 = float(s_vid_a - self.cfg.alpha_steer * float(np.mean(p_stage1[idxs])))
                 else:
                     v_s1 = float(-np.max(z_k_mat[idxs])) if z_k_mat.shape[1] > 0 else 0.0
             vid_s1_scores.append((vid, v_s1))
@@ -361,8 +405,21 @@ class MACEVRPipeline:
                 p_a_list.append(p_a)
                 z_a_list.append(z_a)
 
+            s_vid_pos_override = None
+            if parsed.A and a_stats is not None and mode == "forall":
+                mu_a, sig_a, _ = a_stats
+                z_a_vid = max(-3.0, min(8.0, float((vid_s1_pos_map[vid] - mu_a) / sig_a)))
+                s_vid_pos_override = float(
+                    0.5 * torch.sigmoid(torch.tensor(0.5 * z_a_vid)).item() + 0.22 * z_a_vid
+                )
+
             vid_score = aggregate_video_score(
-                s_pos_list, v_tot_list, bool(parsed.A), mode=mode, lambda_penalty=self.cfg.lambda_penalty
+                s_pos_list,
+                v_tot_list,
+                bool(parsed.A),
+                mode=mode,
+                lambda_penalty=self.cfg.lambda_penalty,
+                s_vid_pos_override=s_vid_pos_override,
             )
             ranked_videos.append((vid, vid_score))
             pool_p_a.append(min(p_a_list))

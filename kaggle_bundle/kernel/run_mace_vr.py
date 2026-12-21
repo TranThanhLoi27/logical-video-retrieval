@@ -92,12 +92,11 @@ subprocess.run(
     env=env,
 )
 
-# 6. Evaluate NegBench MSR-VTT (Retrieval & MCQ) using parsed_cache.jsonl
+# 6. Evaluate NegBench MSR-VTT Retrieval using parsed_cache.jsonl
 results_file = WORK / "results.txt"
 with open(results_file, "w", encoding="utf-8") as log_f:
     for task, csv_name in [
         ("retrieval", "msr_vtt_retrieval_rephrased_llama.csv"),
-        ("mcq", "msr_vtt_mcq_rephrased_llama.csv"),
     ]:
         p = subprocess.run(
             [

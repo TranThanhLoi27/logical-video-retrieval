@@ -63,8 +63,13 @@ def sample_video_frames(
 
     if not use_dhash:
         items: List[FrameItem] = []
-        t = 0.25
-        while t < duration and len(items) < max_frames:
+        n_target = min(max_frames, max(1, int(round(duration / max(stride_sec, 0.25)))))
+        if duration <= stride_sec or n_target == 1:
+            timestamps = [0.5 * duration]
+        else:
+            margin = min(0.25, 0.1 * duration)
+            timestamps = list(np.linspace(margin, max(margin, duration - margin), n_target))
+        for t in timestamps:
             f_idx = min(total - 1, int(round(t * fps)))
             cap.set(cv2.CAP_PROP_POS_FRAMES, f_idx)
             ok, bgr = cap.read()
@@ -78,7 +83,6 @@ def sample_video_frames(
                         image=Image.fromarray(rgb),
                     )
                 )
-            t += stride_sec
         cap.release()
         return items
 

@@ -78,7 +78,12 @@ def stage1_rank_frames(
         if parsed.A and e_A is not None:
             e_a_vec = e_A.to(target_dev, dtype=torch.float32).view(-1)
             sims_a = torch.matmul(padded_cls, e_a_vec).masked_fill(~tile_mask, -1e4)
-            s_a_cls = sims_a.max(dim=1).values.cpu().numpy().astype(np.float32)
+            s_max = sims_a.max(dim=1).values
+            masked_cls = padded_cls * tile_mask.unsqueeze(-1)
+            mean_cls = masked_cls.sum(dim=1) / tile_mask.sum(dim=1, keepdim=True).clamp(min=1)
+            mean_cls = F.normalize(mean_cls, dim=-1)
+            s_mean = torch.matmul(mean_cls, e_a_vec)
+            s_a_cls = (0.5 * s_mean + 0.5 * s_max).cpu().numpy().astype(np.float32)
 
         z_k_matrix = np.zeros((n_frames, k_cnt), dtype=np.float32)
         for k_idx, (c, c_info) in enumerate(zip(parsed.constraints, constraint_vecs)):
@@ -251,12 +256,15 @@ def aggregate_video_score(
     v_total_list: List[float],
     has_positive_a: bool,
     mode: str = "forall",
-    lambda_penalty: float = 1.5,
+    lambda_penalty: float = 0.55,
+    s_vid_pos_override: Optional[float] = None,
 ) -> float:
     """
     Aggregate Stage 2 frame scores into Video-Level score:
       - mode='exists': max_t (s_pos(t) - lambda * V_total(t))
-      - mode='forall': Top-2-Mean(s_pos) [if A != empty] or min_t(s_pos) [if A == empty] - lambda * max_t(V_total)
+      - mode='forall':
+          * if A != empty: pos_agg (or video-level affirmative override) - lambda * (0.5*v_max + 0.5*top2_mean_v)
+          * if A == empty: min_t(s_pos) - lambda * max_t(V_total)
     """
     if not s_pos_list:
         return -1e4
@@ -265,11 +273,20 @@ def aggregate_video_score(
 
     v_max = max(v_total_list)
     if has_positive_a:
-        top2 = sorted(s_pos_list, reverse=True)[:2]
-        pos_agg = sum(top2) / len(top2)
+        if s_vid_pos_override is not None:
+            pos_agg = float(s_vid_pos_override)
+        else:
+            top2 = sorted(s_pos_list, reverse=True)[:2]
+            pos_agg = sum(top2) / len(top2)
+        if len(v_total_list) >= 2:
+            v_top2 = sorted(v_total_list, reverse=True)[:2]
+            v_agg = 0.5 * v_max + 0.5 * (sum(v_top2) / len(v_top2))
+        else:
+            v_agg = v_max
     else:
         pos_agg = min(s_pos_list)
-    return float(pos_agg - lambda_penalty * v_max)
+        v_agg = v_max
+    return float(pos_agg - lambda_penalty * v_agg)
 
 
 def temporal_nms(

@@ -88,7 +88,13 @@ def check_taxonomic_conflict(A: str, B_k: str, full_query: str = "") -> Tuple[bo
     if not A or not B_k:
         return False, None
 
-    nouns_a, verbs_a, adjs_a = _extract_nouns_and_adjs(A)
+    a_checked = re.sub(
+        r"\b(?:speaks?|talks?|speaking|talking|chatting)\s+(?:about|of)\s+(?:(?:a|an|the)\s+)?[a-zA-Z]+\b",
+        "",
+        A,
+        flags=re.I,
+    )
+    nouns_a, verbs_a, adjs_a = _extract_nouns_and_adjs(a_checked)
     nouns_b, verbs_b, adjs_b = _extract_nouns_and_adjs(B_k)
 
     # Exact lexical contradiction on adjectives/modifiers (e.g., "red car" not "red")
@@ -335,11 +341,11 @@ class QueryDecomposer:
     def _heuristic_parse(self, query: str) -> Dict[str, Any]:
         """Clause-aware fallback parser handling front-loaded negations and NegBench phrasing."""
         q = query.strip()
-        # Split into discourse clauses (including inline participial negations like "man not wearing ...")
+        # Split into discourse clauses (including dashes, 'nor', and inline participial negations)
         clauses = [
             c.strip(" ,.;")
             for c in re.split(
-                r"(?:[,;]+|\s+\b(?:but|instead|however|while|whereas|yet|as|where)\b\s+|(?<!^)\s+(?=\b(?:not\s+\w+ing|without|with\s+no)\b))",
+                r"(?:[,;–—]+|\.\s+|\s+\b(?:but|instead\s+of|instead|however|while|whereas|yet|as|where|when|just)\b\s+|(?<!^)\s+(?=\b(?:not\s+\w+ing|without|with\s+no|unaccompanied\s+by|neither|nor)\b))",
                 q,
                 flags=re.I,
             )
@@ -347,7 +353,8 @@ class QueryDecomposer:
         ]
 
         neg_cue_re = re.compile(
-            r"\b(?:with\s+no|without|not|no|never|lacks?|absent|missing|"
+            r"\b(?:with\s+no|without|not|no|never|neither|nor|lacks?|absent|missing|"
+            r"unaccompanied(?:\s+by)?|instead\s+of|"
             r"doesn['’]t|don['’]t|isn['’]t|aren['’]t|won['’]t|can['’]t|"
             r"nowhere\s+to\s+be\s+seen|devoid\s+of|free\s+of|far\s+removed\s+from|far\s+from|"
             r"(?:despite\s+the\s+)?absence\s+of)\b|\b\w+-free\b",
@@ -384,17 +391,16 @@ class QueryDecomposer:
                 if m_free:
                     b_clean = m_free.group(1).lower()
                 else:
-                    # Handle "X is/are nowhere to be seen" or "with no X"
+                    # Handle "X is/are nowhere to be seen", "with no X", "instead of X", "neither (of them) X"
                     b_clean = neg_strip_re.sub("", cl).strip(" ,.;")
-                    # Strip leading filler like "the scene remains" before "devoid of"
                     b_clean = re.sub(
-                        r"^.*?\b(?:with\s+no|without|devoid\s+of|free\s+of|far\s+from|lacks?|no|not)\s+(?:any\s+)?",
+                        r"^.*?\b(?:with\s+no|without|devoid\s+of|free\s+of|far\s+from|unaccompanied\s+by|instead\s+of|lacks?|neither|nor|no|not)\s+(?:of\s+(?:them|us|those|these)\s+|any\s+)?",
                         "",
                         b_clean,
                         flags=re.I,
                     ).strip(" ,.;")
                     b_clean = tail_strip_re.sub("", b_clean).strip(" ,.;")
-                    b_clean = re.sub(r"^(?:any|a|an)\s+", "", b_clean, flags=re.I).strip(" ,.;")
+                    b_clean = re.sub(r"^(?:any|a|an)\s+|\s+\b(?:is|are|was|were)\b$", "", b_clean, flags=re.I).strip(" ,.;")
 
                 if not b_clean or re.match(r"^(?:video|scene|image|it|there)$", b_clean, re.I):
                     continue
@@ -457,36 +463,51 @@ class QueryDecomposer:
 
         has_neg_cue = bool(
             re.search(
-                r"\b(?:with\s+no|without|not|no|never|lacks?|lacking|absent|missing|"
+                r"\b(?:with\s+no|without|not|no|never|neither|nor|lacks?|lacking|absent|missing|"
+                r"unaccompanied(?:\s+by)?|instead\s+of|"
                 r"doesn['’]t|don['’]t|isn['’]t|aren['’]t|won['’]t|can['’]t|"
                 r"nowhere\s+to\s+be\s+seen|devoid\s+of|free\s+of|far\s+(?:removed\s+)?from|"
-                r"omits?|omitting|absence\s+of|whereas)\b|\b\w+-free\b",
+                r"omits?|omitting|absence\s+of|whereas|bareheaded|barefoot|sleeveless|motionless)\b|\b\w+-free\b",
                 folded_query,
                 re.I,
             )
         )
 
-        # Pure-negation single-clause statements (e.g. "Smiling is not present.", "Dancing is absent.")
-        is_pure_neg_single = bool(
-            re.match(
-                r"^(?:there\s*(?:'s|’s|is|are)\s+no\b|"
-                r"no\s+[^,;]+?\s+(?:is|are|appears?|takes?\s+place|shown|present|visible|included|featured)|"
-                r"[^,;]+?\s+(?:(?:is|are)\s+(?:not\s+(?:present|shown|visible|included|featured|detected)|"
-                r"noticeably\s+absent|absent|nowhere\s+to\s+be\s+seen)|"
-                r"(?:does|do|doesn['’]t|don['’]t)\s+(?:not\s+)?(?:make\s+an\s+appearance|feature|appear))|"
-                r"this\s+(?:video|scene|clip|content)\s+(?:is\s+)?\w+-free)\b",
-                folded_query.strip(" .\"'"),
-                re.I,
-            )
-            and not re.search(r"\b(?:instead|only|but|while|whereas|accompanied\s+by)\b", folded_query, re.I)
+        # Pure-negation single-clause check: strip the single leading/standalone negation clause
+        # and verify NO extra clause boundary or >=2 remaining content words exist.
+        fq_clean = folded_query.strip(" .\"'")
+        pure_neg_pat = re.compile(
+            r"^(?:there\s*(?:'s|’s|is|are)\s+no\s+[^,;–—.]+?(?:\s+in\s+(?:the|this)\s+(?:video|scene|clip|frame|sight|view))?|"
+            r"no\s+[^,;–—.]+?\s+(?:is|are)\s+(?:in\s+(?:sight|view)|present|shown|visible|included|featured)(?:\s+in\s+(?:the|this)\s+(?:video|scene|clip))?|"
+            r"no\s+[^,;–—.]+?\s+(?:appears?|takes?\s+place)(?:\s+in\s+(?:the|this)\s+(?:video|scene|clip))?|"
+            r"[^,;–—.]+?\s+(?:(?:is|are)\s+(?:not\s+(?:present|shown|visible|included|featured|detected)|"
+            r"noticeably\s+absent|absent|nowhere\s+to\s+be\s+seen)|"
+            r"(?:does|do|doesn['’]t|don['’]t)\s+(?:not\s+)?(?:make\s+an\s+appearance|feature|appear))(?:\s+(?:in|from)\s+(?:the|this)\s+(?:video|scene|clip))?|"
+            r"this\s+(?:video|scene|clip|content)\s+(?:is\s+)?\w+-free)\b",
+            re.I,
         )
+        m_pure = pure_neg_pat.match(fq_clean)
+        has_second_clause = bool(
+            re.search(r"[,;–—]|\.\s+|\b(?:instead|only|but|while|whereas|accompanied|where|as|when|just|with|showing|featuring|depicting)\b", fq_clean, re.I)
+        )
+        leftover_words = []
+        if m_pure:
+            leftover = fq_clean[m_pure.end():].strip(" ,.;–—")
+            leftover_words = [w for w in re.findall(r"[a-zA-Z]+", leftover.lower()) if w not in STOPWORDS]
+        is_pure_neg_single = bool(m_pure and not has_second_clause and len(leftover_words) <= 1)
 
         A = str(data.get("A", "")).strip(" ,.;\"'")
-        # Strip leaked negative phrases & dangling conjunctions from A
+        # Strip leaked negative phrases, dash tails & dangling conjunctions from A
         A = re.sub(
             r",?\s*\b(?:all\s+presented\s+)?(?:with\s+no|without\s+(?:any\s+)?|"
             r"far\s+(?:removed\s+)?from|devoid\s+of|free\s+of|not\s+a\b|"
             r"features?\s+no|shows?\s+no|omitting\s+(?:the\s+presence\s+of\s+)?)\b.*$",
+            "",
+            A,
+            flags=re.I,
+        ).strip(" ,.;")
+        A = re.sub(
+            r"\s*[–—-]\s*[^–—]+?\s+\b(?:is|are)\s+(?:noticeably\s+)?(?:absent|missing|not\s+present|nowhere\s+to\s+be\s+seen)\b.*$",
             "",
             A,
             flags=re.I,
@@ -519,6 +540,12 @@ class QueryDecomposer:
 
         cleaned_constraints: List[Dict[str, Any]] = []
         filler_tail = re.compile(r"\b(?:appears?|takes?\s+place|is\s+present|are\s+present|is\s+visible|scenes?)\b$", re.I)
+        a_stems = {
+            re.sub(r"(?:ing|ed|s)$", "", w) if len(w) > 4 else w
+            for w in re.findall(r"[a-zA-Z]+", A.lower())
+            if w not in STOPWORDS
+        }
+        seen_b_stems = set()
         for item in raw_constraints[:8]:
             if not isinstance(item, dict):
                 continue
@@ -528,10 +555,34 @@ class QueryDecomposer:
             if A and b_k.lower() == A.lower():
                 repaired = True
                 continue
-            e_lex = item.get("E_lex", [b_k])
-            if not isinstance(e_lex, list) or not e_lex:
-                e_lex = [b_k]
-            e_lex = [str(x).strip() for x in e_lex if str(x).strip()][:4] or [b_k]
+            b_stem = re.sub(r"(?:ing|ed|s)$", "", b_k.lower()) if len(b_k) > 4 else b_k.lower()
+            if b_stem in seen_b_stems:
+                repaired = True
+                continue
+            seen_b_stems.add(b_stem)
+
+            raw_e_lex = item.get("E_lex", [b_k])
+            if not isinstance(raw_e_lex, list) or not raw_e_lex:
+                raw_e_lex = [b_k]
+            e_lex_clean: List[str] = [b_k]
+            seen_e = {b_k.lower()}
+            for x in raw_e_lex:
+                xs = str(x).strip()
+                if not xs or xs.lower() in seen_e:
+                    continue
+                x_stems = {
+                    re.sub(r"(?:ing|ed|s)$", "", w) if len(w) > 4 else w
+                    for w in re.findall(r"[a-zA-Z]+", xs.lower())
+                    if w not in STOPWORDS
+                }
+                # Prune drifted secondary synonyms colliding with affirmative tokens in A
+                if x_stems & a_stems:
+                    repaired = True
+                    continue
+                seen_e.add(xs.lower())
+                e_lex_clean.append(xs)
+            max_lex = 4 if b_k.lower() in MORPHOLOGICAL_LEX_EXPANSION else 2
+            e_lex = e_lex_clean[:max_lex]
             cleaned_constraints.append({
                 "B_k": b_k,
                 "H_k": item.get("H_k", []) if isinstance(item.get("H_k", []), list) else [],

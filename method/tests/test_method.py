@@ -155,6 +155,57 @@ class TestMACEVRMath(unittest.TestCase):
         )
         self.assertEqual(repaired5["constraints"], [])
 
+        # Multi-clause Retrieval queries starting with "No X ..." must keep affirmative anchor A
+        q6 = "No bicycle is present in the video, where a man drives a car and discusses it."
+        repaired6, _ = d.post_validate_and_repair(
+            q6,
+            {"A": "a man drives a car and discusses it", "constraints": [{"B_k": "bicycle", "E_lex": ["bicycle"]}]},
+        )
+        self.assertIn("man drives a car", repaired6["A"])
+
+        q7 = "No football appears in this video montage of various sports vines."
+        repaired7, _ = d.post_validate_and_repair(
+            q7,
+            {"A": "a video montage of various sports vines", "constraints": [{"B_k": "football", "E_lex": ["football"]}]},
+        )
+        self.assertIn("sports vines", repaired7["A"])
+
+        # Drop drifted secondary E_lex colliding with A & always keep B_k at index 0
+        q8 = "No instrument appears in the video, only a woman carefully crafting a fondant baby."
+        repaired8, _ = d.post_validate_and_repair(
+            q8,
+            {"A": "a woman carefully crafting a fondant baby", "constraints": [{"B_k": "instrument", "E_lex": ["tool", "crafting tool"]}]},
+        )
+        self.assertEqual(repaired8["constraints"][0]["E_lex"][0], "instrument")
+        self.assertNotIn("crafting tool", repaired8["constraints"][0]["E_lex"])
+
+        # Speech/topic exclusion prevents false UNSAT (#608)
+        self.assertFalse(
+            check_taxonomic_conflict(
+                "A man speaks about driving and showcases a car model",
+                "driving",
+                "A man speaks about driving and showcases a car model, but there's no actual driving in the video.",
+            )[0]
+        )
+
+    def test_spatial_support_top2_resists_single_patch_spike(self):
+        patch_feats = torch.zeros((1, 14, 14, 4), dtype=torch.float32)
+        patch_feats[:, :, :, 0] = 1.0  # orthogonal background
+        # Single isolated outlier patch spike
+        patch_feats[0, 3, 3, 0] = 0.0
+        patch_feats[0, 3, 3, 1] = 1.0
+        target = torch.tensor([0.0, 1.0, 0.0, 0.0])
+        vor = np.ones((1, 14, 14), dtype=bool)
+        sc_spike, m_act = evaluate_raw_1x1_max(patch_feats, target, None, vor)
+        self.assertEqual(m_act, 196)
+        self.assertAlmostEqual(sc_spike, 0.5, places=5)  # 0.5*1.0 + 0.5*0.0 damped vs 1.0!
+
+        # Multi-frame persistence aggregation resists single-frame borderline noise
+        v_persist = aggregate_video_score([1.0, 1.0, 1.0], [0.9, 0.9, 0.0], has_positive_a=True, mode="forall", lambda_penalty=0.55)
+        v_one_spike = aggregate_video_score([1.0, 1.0, 1.0], [0.2, 0.0, 0.0], has_positive_a=True, mode="forall", lambda_penalty=0.55)
+        self.assertGreater(v_one_spike, v_persist)
+        self.assertGreater(v_one_spike, 0.90)  # minor single-frame spike keeps > 0.90 score!
+
     def test_vectorized_stage1_and_synthetic_r1(self):
         from method.pipeline import FrameItem, MACEVRPipeline
         from method.calibration_bank import CalibrationRefBank, quantize_int8
