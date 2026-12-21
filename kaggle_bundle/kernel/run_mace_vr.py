@@ -1,9 +1,6 @@
-"""Kaggle GPU runner for MACE-VR 2.0-Frame on NegBench MSR-VTT (batched few-shot Qwen2.5-3B)."""
+"""Kaggle GPU runner for MACE-VR 2.0-Frame on NegBench MSR-VTT."""
 
-import ast
-import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -46,13 +43,25 @@ sys.path.insert(0, str(WORK))
 env = os.environ.copy()
 env["PYTHONPATH"] = str(WORK)
 
-# 3. Method 1 Batched Offline Pre-Parse with Qwen2.5-1.5B-Instruct (GPU) -> parsed_cache.jsonl -> Unload
+# 3. Method 1 Offline Pre-Parse with Qwen2.5-3B-Instruct (or reuse pre-computed JSONL if provided)
 parsed_cache_path = WORK / "parsed_cache.jsonl"
 if (DATA_IN / "parsed_cache.jsonl").exists():
     shutil.copy2(DATA_IN / "parsed_cache.jsonl", parsed_cache_path)
-    print(f"Reusing pre-computed v9 parsed_cache.jsonl from {DATA_IN}", flush=True)
+    print(f"Reusing pre-computed parsed_cache.jsonl from {DATA_IN}", flush=True)
 else:
-    raise FileNotFoundError("Missing parsed_cache.jsonl in DATA_IN")
+    print("parsed_cache.jsonl not found in DATA_IN; running Method 1 LLM (Qwen/Qwen2.5-3B-Instruct)...", flush=True)
+    subprocess.run(
+        [
+            sys.executable, "-m", "method.scripts.preparse_queries",
+            "--retrieval-csv", str(DATA_IN / "msr_vtt_retrieval_rephrased_llama.csv"),
+            "--mcq-csv", str(DATA_IN / "msr_vtt_mcq_rephrased_llama.csv"),
+            "--out", str(parsed_cache_path),
+            "--model", "Qwen/Qwen2.5-3B-Instruct",
+            "--batch-size", "32",
+        ],
+        check=True,
+        env=env,
+    )
 
 # 4. Download MSR-VTT videos directly on Kaggle
 msrvtt_dir = TEMP / "msrvtt"
