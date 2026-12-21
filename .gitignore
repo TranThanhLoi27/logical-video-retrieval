@@ -1,0 +1,37 @@
+# Byte-level / OS
+__pycache__/
+*.py[cod]
+*.pyo
+.DS_Store
+Thumbs.db
+
+# Environments
+.venv/
+venv/
+env/
+
+# Datasets, caches, weights, and large binaries
+datasets/
+*.mp4
+*.zip
+*.tar
+*.gz
+*.pt
+*.pth
+*.bin
+*.gguf
+*.jsonl
+*.csv
+
+# Kaggle credentials and raw result dumps
+kaggle.json
+.kaggle/
+kaggle_results*/
+kaggle_bundle/dataset/
+
+# Reference PDFs and scratch notes
+*.pdf
+0*.md
+DATASET_DECISION_LOG.md
+report_6.md
+tổng-hợp-*.md

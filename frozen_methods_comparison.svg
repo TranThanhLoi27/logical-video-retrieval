@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="500" viewBox="0 0 1180 500" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="1180" height="500" fill="#ffffff"/>
+  
+  <!-- Title -->
+  <text x="590" y="32" text-anchor="middle" font-size="18" font-weight="bold" fill="#0F172A">So sánh Điểm Đánh Giá Các Phương Pháp Đóng Băng Mô Hình (Training-Free / Frozen Backbone)</text>
+  <text x="590" y="52" text-anchor="middle" font-size="12" fill="#64748B">Số liệu công bố gốc từ ECCV 2024, WACV 2025, CVPR 2025, CVPR 2026 &amp; arXiv 2026</text>
+
+  <!-- Panel A: Dense Vision (ViT-B/16, Avg mIoU) -->
+  <rect x="25" y="72" width="545" height="405" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="297" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#0F172A">A. Định vị Không gian Dày (ViT-B/16, 0 Model phụ)</text>
+  <text x="297" y="116" text-anchor="middle" font-size="11.5" fill="#475569">Average mIoU (%) trên 8 tập OVSS (VOC, Cityscapes, ADE20K, ...)</text>
+
+  <!-- Gridlines Panel A (34% to 46%, baseline y=410 at 34%, top y=150 at 46% => 21.67 px per 1%) -->
+  <line x1="75" y1="410" x2="545" y2="410" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="75" y1="366.7" x2="545" y2="366.7" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="323.3" x2="545" y2="323.3" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="280" x2="545" y2="280" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="236.7" x2="545" y2="236.7" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="193.3" x2="545" y2="193.3" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="150" x2="545" y2="150" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+
+  <text x="68" y="414" text-anchor="end" font-size="11" fill="#475569">34%</text>
+  <text x="68" y="370.7" text-anchor="end" font-size="11" fill="#475569">36%</text>
+  <text x="68" y="327.3" text-anchor="end" font-size="11" fill="#475569">38%</text>
+  <text x="68" y="284" text-anchor="end" font-size="11" fill="#475569">40%</text>
+  <text x="68" y="240.7" text-anchor="end" font-size="11" fill="#475569">42%</text>
+  <text x="68" y="197.3" text-anchor="end" font-size="11" fill="#475569">44%</text>
+  <text x="68" y="154" text-anchor="end" font-size="11" fill="#475569">46%</text>
+
+  <!-- Bars Panel A -->
+  <rect x="95" y="321.2" width="62" height="88.8" rx="4" fill="#2563EB"/>
+  <text x="126" y="313" text-anchor="middle" font-size="12" font-weight="bold" fill="#1D4ED8">38.1%</text>
+  <text x="126" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">ClearCLIP</text>
+  <text x="126" y="442" text-anchor="middle" font-size="9.5" fill="#475569">ECCV 2024</text>
+  <text x="126" y="455" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#2563EB">[Nhân MACE-VR]</text>
+
+  <rect x="188" y="249.7" width="62" height="160.3" rx="4" fill="#64748B"/>
+  <text x="219" y="242" text-anchor="middle" font-size="12" font-weight="bold" fill="#334155">41.4%</text>
+  <text x="219" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">ResCLIP</text>
+  <text x="219" y="442" text-anchor="middle" font-size="9.5" fill="#475569">CVPR 2025</text>
+
+  <rect x="281" y="220.4" width="62" height="189.6" rx="4" fill="#64748B"/>
+  <text x="312" y="212" text-anchor="middle" font-size="11" font-weight="bold" fill="#334155">42.5–43.0%</text>
+  <text x="312" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">NACLIP</text>
+  <text x="312" y="442" text-anchor="middle" font-size="9.5" fill="#475569">WACV 2025</text>
+
+  <rect x="374" y="210.7" width="62" height="199.3" rx="4" fill="#64748B"/>
+  <text x="405" y="203" text-anchor="middle" font-size="12" font-weight="bold" fill="#334155">~43.2%</text>
+  <text x="405" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">PEARL</text>
+  <text x="405" y="442" text-anchor="middle" font-size="9.5" fill="#475569">CVPR 2026</text>
+
+  <rect x="467" y="193.3" width="62" height="216.7" rx="4" fill="#0F766E"/>
+  <text x="498" y="185" text-anchor="middle" font-size="12" font-weight="bold" fill="#0F766E">44.0%</text>
+  <text x="498" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">NACLIP+</text>
+  <text x="498" y="442" text-anchor="middle" font-size="9.5" fill="#475569">ResCLIP</text>
+
+  <!-- Panel B: NegBench Negation (Frozen ViT-B/32) -->
+  <rect x="595" y="72" width="560" height="405" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="875" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#0F172A">B. Hiểu Phủ Định trên NegBench (Frozen ViT-B/32)</text>
+  <text x="875" y="116" text-anchor="middle" font-size="11.5" fill="#475569">Accuracy / Confusion Retrieval (%) — Dữ liệu gốc NegBench &amp; Know-Thy-Not</text>
+
+  <!-- Gridlines Panel B (0% to 100%, baseline y=410 at 0%, top y=170 at 100% => 2.4 px per 1%) -->
+  <line x1="645" y1="410" x2="1130" y2="410" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="645" y1="362" x2="1130" y2="362" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="645" y1="314" x2="1130" y2="314" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="645" y1="266" x2="1130" y2="266" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="645" y1="218" x2="1130" y2="218" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="645" y1="170" x2="1130" y2="170" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+
+  <text x="638" y="414" text-anchor="end" font-size="11" fill="#475569">0%</text>
+  <text x="638" y="366" text-anchor="end" font-size="11" fill="#475569">20%</text>
+  <text x="638" y="318" text-anchor="end" font-size="11" fill="#475569">40%</text>
+  <text x="638" y="270" text-anchor="end" font-size="11" fill="#475569">60%</text>
+  <text x="638" y="222" text-anchor="end" font-size="11" fill="#475569">80%</text>
+  <text x="638" y="174" text-anchor="end" font-size="11" fill="#475569">100%</text>
+
+  <!-- Legend Panel B -->
+  <rect x="655" y="128" width="12" height="12" rx="2" fill="#EF4444"/>
+  <text x="672" y="138" font-size="10" fill="#334155">Vanilla CLIP (NegBench CVPR 25)</text>
+  <rect x="845" y="128" width="12" height="12" rx="2" fill="#F59E0B"/>
+  <text x="862" y="138" font-size="10" fill="#334155">Emb. Correction</text>
+  <rect x="975" y="128" width="12" height="12" rx="2" fill="#0EA5E9"/>
+  <text x="992" y="138" font-size="10" fill="#334155">Know-Thy-Not (2026)</text>
+
+  <!-- Group 1: COCO MCQ-Neg -->
+  <rect x="665" y="333.2" width="38" height="76.8" rx="4" fill="#EF4444"/>
+  <text x="684" y="325" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#B91C1C">25–39%</text>
+  <rect x="708" y="219.2" width="42" height="190.8" rx="4" fill="#0EA5E9"/>
+  <text x="729" y="211" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369A1">79.5%</text>
+  <text x="706" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">COCO</text>
+  <text x="706" y="442" text-anchor="middle" font-size="9.5" fill="#475569">MCQ-Neg</text>
+
+  <!-- Group 2: COCO-Confusion -->
+  <rect x="790" y="234.3" width="38" height="175.7" rx="4" fill="#F59E0B"/>
+  <text x="809" y="226" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#B45309">73.2%</text>
+  <rect x="833" y="211.3" width="42" height="198.7" rx="4" fill="#0EA5E9"/>
+  <text x="854" y="203" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369A1">82.8%</text>
+  <text x="831" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">COCO</text>
+  <text x="831" y="442" text-anchor="middle" font-size="9.5" fill="#475569">Confusion</text>
+
+  <!-- Group 3: MSR-VTT MCQ-Neg -->
+  <rect x="935" y="249.4" width="46" height="160.6" rx="4" fill="#0EA5E9"/>
+  <text x="958" y="241" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369A1">66.9%</text>
+  <text x="958" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">MSR-VTT</text>
+  <text x="958" y="442" text-anchor="middle" font-size="9.5" fill="#475569">MCQ-Neg</text>
+
+  <!-- Group 4: VOC2007 MCQ-Neg -->
+  <rect x="1045" y="189.0" width="46" height="221.0" rx="4" fill="#0EA5E9"/>
+  <text x="1068" y="181" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369A1">92.1%</text>
+  <text x="1068" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">VOC2007</text>
+  <text x="1068" y="442" text-anchor="middle" font-size="9.5" fill="#475569">MCQ-Neg</text>
+</svg>

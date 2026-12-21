@@ -1,0 +1,14 @@
+{
+  "id": "tthanhloi2007/mace-vr-negbench-msrvtt",
+  "title": "mace-vr-negbench-msrvtt",
+  "code_file": "run_mace_vr.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["tthanhloi2007/mace-vr-code-and-csvs"],
+  "competition_sources": [],
+  "kernel_sources": []
+}

@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="500" viewBox="0 0 1180 500" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="1180" height="500" fill="#ffffff"/>
+  
+  <!-- Title -->
+  <text x="590" y="32" text-anchor="middle" font-size="18" font-weight="bold" fill="#0F172A">So sánh Các Phương Pháp Logical &amp; Negation Video/Multimodal Retrieval (Frozen / Training-Free)</text>
+  <text x="590" y="52" text-anchor="middle" font-size="12" fill="#64748B">Số liệu công bố gốc từ NegBench (CVPR 2025), Know-Thy-Not (2026), DEO (ACL 2026) &amp; vpCLIP (AACL 2026)</text>
+
+  <!-- Panel A: NegBench Video & Multimodal Negation (Absolute Scores %) -->
+  <rect x="25" y="72" width="585" height="405" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="317" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#0F172A">A. Điểm Tuyệt Đối trên NegBench (Video MSR-VTT &amp; COCO)</text>
+  <text x="317" y="116" text-anchor="middle" font-size="11.5" fill="#475569">Accuracy / Retrieval (%) trên Backbone CLIP Đóng Băng</text>
+
+  <!-- Gridlines Panel A (0% to 100%, baseline y=410 at 0%, top y=170 at 100% => 2.4 px per 1%) -->
+  <line x1="75" y1="410" x2="585" y2="410" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="75" y1="362" x2="585" y2="362" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="314" x2="585" y2="314" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="266" x2="585" y2="266" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="218" x2="585" y2="218" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="75" y1="170" x2="585" y2="170" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+
+  <text x="68" y="414" text-anchor="end" font-size="11" fill="#475569">0%</text>
+  <text x="68" y="366" text-anchor="end" font-size="11" fill="#475569">20%</text>
+  <text x="68" y="318" text-anchor="end" font-size="11" fill="#475569">40%</text>
+  <text x="68" y="270" text-anchor="end" font-size="11" fill="#475569">60%</text>
+  <text x="68" y="222" text-anchor="end" font-size="11" fill="#475569">80%</text>
+  <text x="68" y="174" text-anchor="end" font-size="11" fill="#475569">100%</text>
+
+  <!-- Legend Panel A -->
+  <rect x="85" y="128" width="12" height="12" rx="2" fill="#EF4444"/>
+  <text x="102" y="138" font-size="10" fill="#334155">Vanilla CLIP (NegBench CVPR 25)</text>
+  <rect x="275" y="128" width="12" height="12" rx="2" fill="#64748B"/>
+  <text x="292" y="138" font-size="10" fill="#334155">CC12M-NegCap (Fine-tuned)</text>
+  <rect x="445" y="128" width="12" height="12" rx="2" fill="#0EA5E9"/>
+  <text x="462" y="138" font-size="10" fill="#334155">Know-Thy-Not (Training-Free)</text>
+
+  <!-- Group 1: MSR-VTT R@5 (NegBench: Vanilla CLIP 45.9-54.8% mid 50.3% => h=120.7, y=289.3; CC12M-NegCap 53.7% => h=128.9, y=281.1) -->
+  <rect x="95" y="289.3" width="42" height="120.7" rx="4" fill="#EF4444"/>
+  <text x="116" y="281" text-anchor="middle" font-size="10" font-weight="bold" fill="#B91C1C">45.9–54.8%</text>
+  <rect x="143" y="281.1" width="42" height="128.9" rx="4" fill="#64748B"/>
+  <text x="164" y="273" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#334155">53.7%</text>
+  <text x="140" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">MSR-VTT</text>
+  <text x="140" y="442" text-anchor="middle" font-size="9.5" fill="#475569">NegBench R@5</text>
+
+  <!-- Group 2: MSR-VTT MCQ-Neg (KTN 66.9% => h=160.6, y=249.4) -->
+  <rect x="245" y="249.4" width="46" height="160.6" rx="4" fill="#0EA5E9"/>
+  <text x="268" y="241" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369A1">66.9%</text>
+  <text x="268" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">MSR-VTT</text>
+  <text x="268" y="442" text-anchor="middle" font-size="9.5" fill="#475569">MCQ-Neg</text>
+
+  <!-- Group 3: COCO MCQ-Neg (Vanilla 25-39% mid 32% => h=76.8, y=333.2; KTN 79.5% => h=190.8, y=219.2) -->
+  <rect x="350" y="333.2" width="40" height="76.8" rx="4" fill="#EF4444"/>
+  <text x="370" y="325" text-anchor="middle" font-size="10" font-weight="bold" fill="#B91C1C">25–39%</text>
+  <rect x="396" y="219.2" width="42" height="190.8" rx="4" fill="#0EA5E9"/>
+  <text x="417" y="211" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0369A1">79.5%</text>
+  <text x="394" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">COCO</text>
+  <text x="394" y="442" text-anchor="middle" font-size="9.5" fill="#475569">MCQ-Neg</text>
+
+  <!-- Group 4: COCO-Confusion (KTN CLIP 82.8% => h=198.7, y=211.3; KTN SigLIP2 87.1% => h=209.0, y=201.0) -->
+  <rect x="480" y="211.3" width="40" height="198.7" rx="4" fill="#0EA5E9"/>
+  <text x="500" y="203" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#0369A1">82.8%</text>
+  <rect x="525" y="201.0" width="40" height="209.0" rx="4" fill="#0284C7"/>
+  <text x="545" y="193" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#075985">87.1%</text>
+  <text x="522" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">COCO-Confusion</text>
+  <text x="522" y="442" text-anchor="middle" font-size="9.5" fill="#475569">CLIP vs SigLIP2</text>
+
+  <!-- Panel B: Relative Gains of Recent Training-Free Logical/Negation Methods -->
+  <rect x="630" y="72" width="525" height="405" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="892" y="98" text-anchor="middle" font-size="14" font-weight="bold" fill="#0F172A">B. Mức Tăng Hiệu Năng Của Các Phương Pháp Training-Free Mới (2026)</text>
+  <text x="892" y="116" text-anchor="middle" font-size="11.5" fill="#475569">Mức cải thiện công bố (+ điểm / %) so với Baseline CLIP / NegCLIP</text>
+
+  <!-- Gridlines Panel B (0% to 40%, baseline y=410 at 0%, top y=170 at 40% => 6.0 px per 1%) -->
+  <line x1="680" y1="410" x2="1125" y2="410" stroke="#94A3B8" stroke-width="1"/>
+  <line x1="680" y1="350" x2="1125" y2="350" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="680" y1="290" x2="1125" y2="290" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="680" y1="230" x2="1125" y2="230" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+  <line x1="680" y1="170" x2="1125" y2="170" stroke="#CBD5E1" stroke-dasharray="4,4"/>
+
+  <text x="673" y="414" text-anchor="end" font-size="11" fill="#475569">+0%</text>
+  <text x="673" y="354" text-anchor="end" font-size="11" fill="#475569">+10%</text>
+  <text x="673" y="294" text-anchor="end" font-size="11" fill="#475569">+20%</text>
+  <text x="673" y="234" text-anchor="end" font-size="11" fill="#475569">+30%</text>
+  <text x="673" y="174" text-anchor="end" font-size="11" fill="#475569">+40%</text>
+
+  <!-- Bar 1: DEO (ACL 2026) +6.0% R@5 => h = 36, y = 374 -->
+  <rect x="705" y="374" width="66" height="36" rx="4" fill="#8B5CF6"/>
+  <text x="738" y="366" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#6D28D9">+6.0%</text>
+  <text x="738" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">DEO</text>
+  <text x="738" y="442" text-anchor="middle" font-size="9.5" fill="#475569">ACL 2026</text>
+  <text x="738" y="455" text-anchor="middle" font-size="9" fill="#64748B">(R@5 vs CLIP)</text>
+
+  <!-- Bar 2: DEO MAP@100 +10.28% => h = 61.7, y = 348.3 -->
+  <rect x="805" y="348.3" width="66" height="61.7" rx="4" fill="#7C3AED"/>
+  <text x="838" y="340" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#5B21B6">+10.3%</text>
+  <text x="838" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">DEO</text>
+  <text x="838" y="442" text-anchor="middle" font-size="9.5" fill="#475569">NegConstraint</text>
+  <text x="838" y="455" text-anchor="middle" font-size="9" fill="#64748B">(MAP@100)</text>
+
+  <!-- Bar 3: PeakPatch (ECCV 2026) +35.0% COCO MCQ => h = 210, y = 200 -->
+  <rect x="905" y="200" width="66" height="210" rx="4" fill="#0D9488"/>
+  <text x="938" y="192" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#0F766E">+35.0%</text>
+  <text x="938" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">PeakPatch</text>
+  <text x="938" y="442" text-anchor="middle" font-size="9.5" fill="#475569">ECCV 2026</text>
+  <text x="938" y="455" text-anchor="middle" font-size="9" fill="#64748B">(COCO MCQ)</text>
+
+  <!-- Bar 4: vpCLIP (AACL 2026) +18% to +37% => mid 27.5% (h=165, y=245) with range -->
+  <rect x="1005" y="245" width="66" height="165" rx="4" fill="#2563EB"/>
+  <text x="1038" y="237" text-anchor="middle" font-size="11" font-weight="bold" fill="#1D4ED8">+18% – +37%</text>
+  <text x="1038" y="428" text-anchor="middle" font-size="10.5" font-weight="bold" fill="#1E293B">vpCLIP</text>
+  <text x="1038" y="442" text-anchor="middle" font-size="9.5" fill="#475569">AACL 2026</text>
+  <text x="1038" y="455" text-anchor="middle" font-size="9" fill="#64748B">(vs NegCLIP)</text>
+</svg>
