@@ -272,9 +272,15 @@ class MACEVRPipeline:
 
         if parsed.A:
             z_clamped = max(-3.0, min(6.0, float(z_a_cls)))
-            s_pos = float(0.60 * torch.sigmoid(torch.tensor(0.5 * z_a_cls)).item() + 0.08 * z_clamped)
+            s_pos = float(
+                0.65 * torch.sigmoid(torch.tensor(0.6 * (z_clamped - 1.5))).item()
+                + 0.08 * z_clamped
+            )
         else:
-            s_pos = float(min(0.85, min_p_eff_all / 0.5))
+            if min_p_eff_all > self.cfg.tau_p:
+                s_pos = float(min(0.80, 0.35 + 0.5 * min_p_eff_all))
+            else:
+                s_pos = float(min_p_eff_all)
         score, v_total = score_frame_stage2(s_pos, v_list, self.cfg)
         return score, v_total, p_a_cls, z_a_cls
 

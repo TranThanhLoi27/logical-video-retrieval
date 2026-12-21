@@ -216,6 +216,11 @@ class TestMACEVRMath(unittest.TestCase):
         self.assertEqual(res["ranked_videos"][0][0], "gt_vid")
         self.assertFalse(res["unsatisfiable"])
 
+        # Pure negation (A="", B="hat" absent) should outscore absent-anchor positive distractor (A="hat")
+        res_neg = pipe.retrieve_videos("There is no hat in this video.", [frames[0]], mode="forall")
+        res_false_pos = pipe.retrieve_videos("A hat is showcased throughout.", [frames[0]], mode="forall")
+        self.assertGreater(res_neg["ranked_videos"][0][1], res_false_pos["ranked_videos"][0][1])
+
 
 if __name__ == "__main__":
     unittest.main()

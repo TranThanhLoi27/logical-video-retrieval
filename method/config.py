@@ -63,7 +63,7 @@ class MACEConfig:
     stage1_z_threshold: float = 1.0
     residual_norm_min: float = 0.15
     top_m_frames: int = 200
-    top_m_videos: int = 100
+    top_m_videos: int = 150
     v_eval_per_video: int = 10
 
     # Spatial grounding
@@ -81,7 +81,7 @@ class MACEConfig:
     min_neg_samples: int = 100
     top_cls_trim_frac: float = 0.05
     tau_p: float = 0.08
-    lambda_penalty: float = 0.8
+    lambda_penalty: float = 1.0
     dual_scale_global_cls: bool = False
 
     # UNSATISFIABLE & NMS
