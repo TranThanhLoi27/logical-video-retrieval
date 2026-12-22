@@ -19,8 +19,11 @@ from .method1_decomposer import MORPHOLOGICAL_LEX_EXPANSION, QueryDecomposer
 from .scoring_pipeline import (
     aggregate_video_score,
     check_unsatisfiable,
+    combine_dual_scale_p,
+    combine_dual_scale_p_batch,
     compute_constraint_violation,
     compute_protected_residual,
+    probit_from_p,
     score_frame_stage2,
     select_v_eval_for_video,
     stage1_rank_frames,
@@ -72,6 +75,7 @@ class MACEVRPipeline:
         self._patch_gpu_cache: "OrderedDict[Tuple[int, str, int], torch.Tensor]" = OrderedDict()
         self._int8_gpu_cache: "OrderedDict[Tuple[int, str, int], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]" = OrderedDict()
         self._null_sorted_cache: Dict[int, torch.Tensor] = {}
+        self._last_e_A_views: Optional[Tuple[torch.Tensor, torch.Tensor]] = None
         self._patch_gpu_limit = 1500
         self._int8_gpu_limit = 4500
         if torch.cuda.is_available():
@@ -93,7 +97,17 @@ class MACEVRPipeline:
     def _prepare_query_vectors(self, parsed: ParsedQuery) -> Tuple[
         Optional[torch.Tensor], Optional[Tuple[float, float, torch.Tensor]], List[Dict[str, object]]
     ]:
-        e_A = self.extractor.encode_text([parsed.A])[0] if parsed.A else None
+        self._last_e_A_views = None
+        if parsed.A:
+            if self.cfg.stage1_prompt_fusion:
+                e_v1 = self.extractor.encode_text([parsed.A])[0]
+                e_v2 = self.extractor.encode_text([f"a photo of {parsed.A}"])[0]
+                e_A = F.normalize(0.5 * e_v1.float() + 0.5 * e_v2.float(), dim=-1).to(e_v1.dtype)
+                self._last_e_A_views = (e_v1, e_v2)
+            else:
+                e_A = self.extractor.encode_text([parsed.A])[0]
+        else:
+            e_A = None
         a_stats = (
             self.ref_bank.compute_cls_stats(parsed.A, e_A, blend_mean_max=True)
             if (parsed.A and e_A is not None)
@@ -141,7 +155,9 @@ class MACEVRPipeline:
             for h_str in c.H_k[:2]:
                 h_e = self.extractor.encode_text([h_str])[0]
                 h_mu, h_sig, h_null = self.ref_bank.compute_cls_stats(h_str, h_e)
-                h_p_stats = self.ref_bank.compute_patch_anchor_stats(h_str, h_e, self.cfg.mad_eps)
+                h_p_stats = self.ref_bank.compute_patch_anchor_stats(
+                    h_str, h_e, self.cfg.mad_eps, add_eps=not self.cfg.single_mad_eps
+                )
                 h_entries.append({
                     "emb": h_e,
                     "cls_stats": (h_mu, h_sig),
@@ -332,7 +348,7 @@ class MACEVRPipeline:
                         p_stat = min(1.0, l_k * p_raw)
                         p_min_stat = l_k / (1.0 + n_neg_stat)
                     elif self.cfg.dual_scale_global_cls and not h_entries:
-                        # Fisher Dual-Scale Agreement (NACLIP-smoothed Spatial Patch * [CLS]) for unanchored global scenes
+                        # Dual-Scale Agreement (NACLIP-smoothed Spatial Patch + [CLS]) for unanchored global scenes
                         r_b = c_info["r_vecs"][b_idx]
                         s_star, _ = evaluate_smoothed_1x1_max(
                             patch_feats,
@@ -350,8 +366,14 @@ class MACEVRPipeline:
                         s_cls = float(torch.matmul(cls_feats.float(), r_b).max().item())
                         p_cls = CalibrationRefBank.empirical_p_value(s_cls, c_info["cls_nulls"][b_idx])
                         n_neg_cls = int(c_info["cls_nulls"][b_idx].numel())
-                        p_stat = min(1.0, l_k * math.sqrt(max(1e-12, p_patch * p_cls)))
-                        p_min_stat = min(1.0, l_k / math.sqrt((1.0 + n_neg_stat) * (1.0 + n_neg_cls)))
+                        p_stat, p_min_stat = combine_dual_scale_p(
+                            p_patch,
+                            p_cls,
+                            n_neg_stat,
+                            n_neg_cls,
+                            l_k=l_k,
+                            mode=self.cfg.dual_scale_mode,
+                        )
                     else:
                         r_b = c_info["r_vecs"][b_idx]
                         s_star, _ = evaluate_smoothed_1x1_max(
@@ -406,6 +428,9 @@ class MACEVRPipeline:
         if parsed.A:
             z_clamped = max(-5.0, float(z_a_cls))
             s_pos = float(0.20 * z_clamped)
+        elif self.cfg.neg_only_mode == "probit_reflect":
+            z_reflected = max(-5.0, min(5.0, self.cfg.neg_only_z0 - probit_from_p(min_p_eff_all)))
+            s_pos = float(0.20 * z_reflected)
         else:
             if min_p_eff_all > self.cfg.tau_p:
                 s_pos = float(min(0.80, 0.35 + 0.5 * min_p_eff_all))
@@ -426,13 +451,38 @@ class MACEVRPipeline:
         batch_size: int = 128,
         motion_scale_per_frame: Optional[List[float]] = None,
     ) -> Tuple[List[float], List[float], List[float], List[float]]:
+        """Backward-compatible 4-tuple wrapper around score_frames_stage2_batch_detailed."""
+        sc, vt, pa, za, _ = self.score_frames_stage2_batch_detailed(
+            frame_indices,
+            frames,
+            parsed,
+            e_A,
+            a_stats,
+            constraint_vecs,
+            batch_size=batch_size,
+            motion_scale_per_frame=motion_scale_per_frame,
+        )
+        return sc, vt, pa, za
+
+    @torch.inference_mode()
+    def score_frames_stage2_batch_detailed(
+        self,
+        frame_indices: List[int],
+        frames: List[FrameItem],
+        parsed: ParsedQuery,
+        e_A: Optional[torch.Tensor],
+        a_stats: Optional[Tuple[float, float, torch.Tensor]],
+        constraint_vecs: List[Dict[str, object]],
+        batch_size: int = 128,
+        motion_scale_per_frame: Optional[List[float]] = None,
+    ) -> Tuple[List[float], List[float], List[float], List[float], List[float]]:
         """
         Vectorized batched Stage 2 ClearCLIP + Calibration + Noisy-OR across selected frames.
-        Eliminates per-frame Python loops & CUDA .item() sync stalls while staying exact.
+        Returns (scores, v_totals, p_a_cls, z_a_cls, min_p_eff_all).
         """
         n_total = len(frame_indices)
         if n_total == 0:
-            return [], [], [], []
+            return [], [], [], [], []
 
         dev = self.extractor.device
         # Materialize any lazy image-only frames once before batching
@@ -445,6 +495,7 @@ class MACEVRPipeline:
         out_vtots: List[float] = [0.0] * n_total
         out_pas: List[float] = [1.0] * n_total
         out_zas: List[float] = [0.0] * n_total
+        out_min_ps: List[float] = [1.0] * n_total
 
         null_a_sorted = self._get_sorted_null(a_stats[2]) if (a_stats is not None) else None
 
@@ -518,14 +569,19 @@ class MACEVRPipeline:
             has_lb_vec = torch.tensor(
                 [f.lb_feat is not None for f in sub_frames], dtype=torch.bool, device=dev
             )
-            lb_batch = (
-                torch.stack(
-                    [f.lb_feat.float().view(-1) if f.lb_feat is not None else torch.zeros(1) for f in sub_frames],
+            has_lb_any = bool(has_lb_vec.any().item())
+            lb_batch: Optional[torch.Tensor] = None
+            if has_lb_any:
+                d_lb = next(int(f.lb_feat.numel()) for f in sub_frames if f.lb_feat is not None)
+                lb_batch = torch.stack(
+                    [
+                        f.lb_feat.float().view(-1)
+                        if f.lb_feat is not None
+                        else torch.zeros(d_lb, dtype=torch.float32)
+                        for f in sub_frames
+                    ],
                     dim=0,
                 ).to(dev)
-                if has_lb_vec.all()
-                else None
-            )
 
             for c, c_info in zip(parsed.constraints, constraint_vecs):
                 l_k = len(c_info.get("eval_lex", c.E_lex))
@@ -567,7 +623,10 @@ class MACEVRPipeline:
 
                 omega_flat = vor_flat if active_mask is None else (active_mask.reshape(bsz, p_all) & vor_flat)
                 m_act = omega_flat.sum(dim=1)
-                has_lb = bool(has_lb_vec.all().item()) and bool(c_info["lb_vecs"]) and bool(c_info["lb_nulls"])
+                has_lb_c = bool(c_info["lb_vecs"]) and bool(c_info["lb_nulls"])
+                has_lb_frame = has_lb_vec if has_lb_c else torch.zeros((bsz,), dtype=torch.bool, device=dev)
+                has_lb_frame_any = bool(has_lb_frame.any().item())
+                has_lb_frame_all = bool(has_lb_frame.all().item())
 
                 v_k = torch.zeros((bsz,), dtype=torch.float32, device=dev)
                 for b_idx in range(l_k):
@@ -580,7 +639,7 @@ class MACEVRPipeline:
                     p_stat = torch.ones((bsz,), dtype=torch.float32, device=dev)
                     p_min_stat = torch.full((bsz,), p_min_patch, dtype=torch.float32, device=dev)
 
-                    if c.scope_k in ("static_frame", "hybrid_AND", "hybrid_OR") or not has_lb:
+                    if c.scope_k in ("static_frame", "hybrid_AND", "hybrid_OR") or not has_lb_frame_all:
                         sims_raw = torch.matmul(patch_pad, r_b).reshape(bsz, t_max, gh, gw)
                         if self.cfg.naclip_spatial_smooth:
                             sims_sm = smooth_naclip_grid(sims_raw, vor_pad)
@@ -605,20 +664,31 @@ class MACEVRPipeline:
                             )
                             p_cls_scaled = (l_k * p_cls_raw).clamp(max=1.0)
                         else:
+                            p_cls_raw = torch.ones((bsz,), dtype=torch.float32, device=dev)
                             p_cls_scaled = torch.ones((bsz,), dtype=torch.float32, device=dev)
 
                         if self.cfg.dual_scale_global_cls and not h_entries:
-                            p_dual = (l_k * torch.sqrt((p_patch_raw * p_cls_raw).clamp(min=1e-12))).clamp(max=1.0)
+                            p_dual, p_min_dual = combine_dual_scale_p_batch(
+                                p_patch_raw,
+                                p_cls_raw,
+                                n_neg_patch,
+                                n_neg_cls,
+                                l_k=l_k,
+                                mode=self.cfg.dual_scale_mode,
+                            )
                             p_stat = torch.where(use_cls_fb, p_cls_scaled, p_dual)
-                            p_min_dual = min(1.0, l_k / math.sqrt((1.0 + n_neg_patch) * (1.0 + n_neg_cls)))
-                            p_min_stat = torch.where(use_cls_fb, torch.full_like(p_min_stat, p_min_cls), torch.full_like(p_min_stat, p_min_dual))
+                            p_min_stat = torch.where(
+                                use_cls_fb,
+                                torch.full_like(p_min_stat, p_min_cls),
+                                torch.full_like(p_min_stat, p_min_dual),
+                            )
                         else:
                             p_stat = torch.where(use_cls_fb, p_cls_scaled, p_patch_scaled)
                             p_min_stat = torch.where(use_cls_fb, torch.full_like(p_min_stat, p_min_cls), p_min_stat)
 
                     p_dyn = torch.ones((bsz,), dtype=torch.float32, device=dev)
                     p_min_dyn = p_min_patch
-                    if c.scope_k in ("micro_temporal", "hybrid_AND", "hybrid_OR") and has_lb and lb_batch is not None:
+                    if c.scope_k in ("micro_temporal", "hybrid_AND", "hybrid_OR") and has_lb_frame_any and lb_batch is not None:
                         lb_e = c_info["lb_vecs"][b_idx].to(dev, dtype=torch.float32).view(-1)
                         s_lb = torch.matmul(lb_batch, lb_e)
                         p_raw_dyn = CalibrationRefBank.empirical_p_values_batch(
@@ -628,18 +698,19 @@ class MACEVRPipeline:
                         p_dyn = (l_k * p_raw_dyn).clamp(max=1.0)
                         p_min_dyn = l_k / (1.0 + n_neg_dyn)
 
-                    if c.scope_k == "static_frame" or not has_lb:
+                    p_min_dyn_t = torch.full((bsz,), p_min_dyn, dtype=torch.float32, device=dev)
+                    if c.scope_k == "static_frame" or not has_lb_frame_any:
                         p_eff = p_stat
                         p_min = p_min_stat
                     elif c.scope_k == "micro_temporal":
-                        p_eff = p_dyn
-                        p_min = torch.full((bsz,), p_min_dyn, dtype=torch.float32, device=dev)
+                        p_eff = torch.where(has_lb_frame, p_dyn, p_stat)
+                        p_min = torch.where(has_lb_frame, p_min_dyn_t, p_min_stat)
                     elif c.scope_k == "hybrid_AND":
-                        p_eff = torch.maximum(p_stat, p_dyn)
-                        p_min = torch.maximum(p_min_stat, torch.full((bsz,), p_min_dyn, dtype=torch.float32, device=dev))
+                        p_eff = torch.where(has_lb_frame, torch.maximum(p_stat, p_dyn), p_stat)
+                        p_min = torch.where(has_lb_frame, torch.maximum(p_min_stat, p_min_dyn_t), p_min_stat)
                     else:
-                        p_eff = (2.0 * torch.minimum(p_stat, p_dyn)).clamp(max=1.0)
-                        p_min = (2.0 * torch.minimum(p_min_stat, torch.full((bsz,), p_min_dyn, dtype=torch.float32, device=dev))).clamp(max=1.0)
+                        p_eff = torch.where(has_lb_frame, (2.0 * torch.minimum(p_stat, p_dyn)).clamp(max=1.0), p_stat)
+                        p_min = torch.where(has_lb_frame, (2.0 * torch.minimum(p_min_stat, p_min_dyn_t)).clamp(max=1.0), p_min_stat)
 
                     min_p_eff_all = torch.where(~subject_absent, torch.minimum(min_p_eff_all, p_eff), min_p_eff_all)
                     tau_eff = torch.clamp(1.5 * p_min, min=self.cfg.tau_p)
@@ -647,20 +718,25 @@ class MACEVRPipeline:
                     ratio = ((tau_eff - p_eff) / denom).clamp(min=0.0, max=1.0)
                     v_k = torch.maximum(v_k, ratio * ratio)
 
-                if c.scope_k == "micro_temporal" and not has_lb:
+                if c.scope_k == "micro_temporal" and not has_lb_frame_all:
                     if motion_scale_per_frame is not None:
                         m_scale_t = torch.tensor(
                             motion_scale_per_frame[start : start + bsz], dtype=torch.float32, device=dev
                         )
-                        v_k = v_k * m_scale_t
                     else:
-                        v_k = 0.5 * v_k
+                        m_scale_t = torch.full((bsz,), 0.5, dtype=torch.float32, device=dev)
+                    v_k = torch.where(has_lb_frame, v_k, v_k * m_scale_t)
                 v_k = torch.where(subject_absent, torch.zeros_like(v_k), v_k)
                 prod_clean = prod_clean * (1.0 - v_k.clamp(min=0.0, max=1.0))
 
             v_tot_t = (1.0 - prod_clean).clamp(min=0.0, max=1.0)
             if parsed.A:
                 s_pos_t = 0.20 * z_a_t.clamp(min=-5.0)
+            elif self.cfg.neg_only_mode == "probit_reflect":
+                p_cl = min_p_eff_all.double().clamp(min=1e-5, max=1.0 - 1e-5)
+                z_ev_t = (math.sqrt(2.0) * torch.special.erfinv(2.0 * (1.0 - p_cl) - 1.0)).float()
+                z_refl_t = (self.cfg.neg_only_z0 - z_ev_t).clamp(min=-5.0, max=5.0)
+                s_pos_t = 0.20 * z_refl_t
             else:
                 s_pos_t = torch.where(
                     min_p_eff_all > self.cfg.tau_p,
@@ -673,18 +749,21 @@ class MACEVRPipeline:
             v_cpu = v_tot_t.cpu().tolist()
             pa_cpu = p_a_t.cpu().tolist()
             za_cpu = z_a_t.cpu().tolist()
+            mp_cpu = min_p_eff_all.cpu().tolist()
             out_scores[start : start + bsz] = sc_cpu
             out_vtots[start : start + bsz] = v_cpu
             out_pas[start : start + bsz] = pa_cpu
             out_zas[start : start + bsz] = za_cpu
+            out_min_ps[start : start + bsz] = mp_cpu
 
-        return out_scores, out_vtots, out_pas, out_zas
+        return out_scores, out_vtots, out_pas, out_zas, out_min_ps
 
     def retrieve_videos(
         self,
         raw_query: str,
         frames: List[FrameItem],
         mode: str = "forall",
+        return_diagnostics: bool = False,
     ) -> Dict[str, object]:
         """Full Stage 1 -> V_eval -> Stage 2 Video Retrieval + UNSATISFIABLE flag."""
         parsed = self.decomposer.parse(raw_query)
@@ -733,11 +812,19 @@ class MACEVRPipeline:
             else:
                 if parsed.A:
                     v_s1 = float(s_vid_a - self.cfg.alpha_steer * float(np.mean(p_stage1[idxs])))
+                elif self.cfg.neg_only_mode == "probit_reflect" and z_k_mat.shape[1] > 0:
+                    ev_k_list = []
+                    for k_i in range(z_k_mat.shape[1]):
+                        zk_vals = z_k_mat[idxs, k_i]
+                        top2_k = np.sort(zk_vals)[-min(2, len(zk_vals)):]
+                        ev_k_list.append(0.5 * float(np.mean(top2_k)) + 0.5 * float(np.mean(zk_vals)))
+                    v_s1 = float(-max(ev_k_list))
                 else:
                     v_s1 = float(-np.max(z_k_mat[idxs])) if z_k_mat.shape[1] > 0 else 0.0
             vid_s1_scores.append((vid, v_s1))
 
         vid_s1_scores.sort(key=lambda x: x[1], reverse=True)
+        vid_s1_score_map = dict(vid_s1_scores)
         top_vids = [v for v, _ in vid_s1_scores[: self.cfg.top_m_videos]]
 
         # Collect all selected frames across top_vids and run Stage 2 in one vectorized pass
@@ -775,7 +862,7 @@ class MACEVRPipeline:
                         m_scale = 0.25 if mean_delta < self.cfg.temporal_static_delta_thresh else 0.50
                 motion_scales.extend([m_scale] * len(v_eval_idxs))
 
-        sc_all, vt_all, pa_all, za_all = self.score_frames_stage2_batch(
+        sc_all, vt_all, pa_all, za_all, min_p_all = self.score_frames_stage2_batch_detailed(
             flat_frame_idxs,
             frames,
             parsed,
@@ -787,6 +874,7 @@ class MACEVRPipeline:
 
         ranked_videos = []
         pool_p_a, pool_z_a, pool_v_max = [], [], []
+        vid_diag: Dict[str, Dict[str, object]] = {}
         offset = 0
         for vid, v_eval_idxs in vid_v_eval:
             cnt = len(v_eval_idxs)
@@ -794,15 +882,37 @@ class MACEVRPipeline:
             v_tot_list = vt_all[offset : offset + cnt]
             p_a_list = pa_all[offset : offset + cnt]
             z_a_list = za_all[offset : offset + cnt]
+            min_p_slice = min_p_all[offset : offset + cnt]
             offset += cnt
 
             s_pos_list = [sc + self.cfg.lambda_penalty * vt for sc, vt in zip(sc_slice, v_tot_list)]
 
-            s_vid_pos_override = None
+            z_a_vid: Optional[float] = None
+            s_vid_pos_override: Optional[float] = None
             if parsed.A and a_stats is not None and mode == "forall":
                 mu_a, sig_a, _ = a_stats
                 z_a_vid = max(-5.0, float((vid_s1_pos_map[vid] - mu_a) / sig_a))
                 s_vid_pos_override = float(0.20 * z_a_vid)
+
+            z_ev_vid: Optional[float] = None
+            s_neg_only_override: Optional[float] = None
+            hybrid_bonus = 0.0
+            if mode == "forall" and parsed.constraints and min_p_slice:
+                z_ev_list = [probit_from_p(p) for p in min_p_slice]
+                top2_ev = sorted(z_ev_list, reverse=True)[:2]
+                z_ev_vid = 0.5 * (sum(top2_ev) / len(top2_ev)) + 0.5 * (sum(z_ev_list) / len(z_ev_list))
+
+                if (not parsed.A) and self.cfg.neg_only_mode == "probit_reflect":
+                    z_reflected = max(-5.0, min(5.0, self.cfg.neg_only_z0 - z_ev_vid))
+                    s_neg_only_override = float(0.20 * z_reflected)
+                elif parsed.A and self.cfg.hybrid_absence_bonus > 0.0 and z_a_vid is not None:
+                    gate_arg = (z_a_vid - self.cfg.hybrid_gate_center) / max(self.cfg.hybrid_gate_scale, 1e-4)
+                    g_a = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, gate_arg))))
+                    absence_margin = max(
+                        0.0,
+                        min(1.0, (self.cfg.neg_only_z0 - z_ev_vid) / max(self.cfg.neg_only_z0, 1e-4)),
+                    )
+                    hybrid_bonus = float(self.cfg.hybrid_absence_bonus * g_a * absence_margin)
 
             vid_score = aggregate_video_score(
                 s_pos_list,
@@ -811,17 +921,43 @@ class MACEVRPipeline:
                 mode=mode,
                 lambda_penalty=self.cfg.lambda_penalty,
                 s_vid_pos_override=s_vid_pos_override,
+                forall_v_max_weight=self.cfg.forall_v_max_weight,
+                s_neg_only_override=s_neg_only_override,
+                hybrid_bonus=hybrid_bonus,
             )
             ranked_videos.append((vid, vid_score))
+            v_max_vid = max(v_tot_list)
             pool_p_a.append(min(p_a_list))
             pool_z_a.append(max(z_a_list))
-            pool_v_max.append(max(v_tot_list))
+            pool_v_max.append(v_max_vid)
+
+            if return_diagnostics:
+                v_sorted_top2 = sorted(v_tot_list, reverse=True)[:2]
+                w_v = min(1.0, max(0.0, float(self.cfg.forall_v_max_weight)))
+                v_agg_vid = (
+                    w_v * v_sorted_top2[0] + (1.0 - w_v) * v_sorted_top2[1]
+                    if len(v_sorted_top2) >= 2
+                    else v_max_vid
+                )
+                vid_diag[vid] = {
+                    "z_a_vid": z_a_vid,
+                    "z_ev_vid": z_ev_vid,
+                    "v_max": v_max_vid,
+                    "v_sorted": v_sorted_top2,
+                    "v_agg": v_agg_vid,
+                    "hybrid_bonus": hybrid_bonus,
+                    "s_stage1": vid_s1_score_map.get(vid, -1e4),
+                    "s_stage2": vid_score,
+                }
 
         ranked_videos.sort(key=lambda x: x[1], reverse=True)
         unsat = check_unsatisfiable(bool(parsed.A), pool_p_a, pool_z_a, pool_v_max, self.cfg)
-        return {
+        out_dict: Dict[str, object] = {
             "unsatisfiable": unsat,
             "parsed": parsed,
             "ranked_videos": ranked_videos,
             "stage1_ranked_videos": vid_s1_scores,
         }
+        if return_diagnostics:
+            out_dict["vid_diag"] = vid_diag
+        return out_dict

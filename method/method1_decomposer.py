@@ -257,7 +257,7 @@ class QueryDecomposer:
             from llama_cpp import Llama
             self._llm = Llama(
                 model_path=self.gguf_path,
-                n_ctx=1024,
+                n_ctx=2048,
                 n_threads=self.n_threads,
                 n_gpu_layers=0,  # 0 GB VRAM by default
                 verbose=False,
@@ -610,6 +610,7 @@ class QueryDecomposer:
             resp = self._llm.create_chat_completion(
                 messages=[
                     {"role": "system", "content": self.SYSTEM_PROMPT},
+                    *self.FEW_SHOT_MESSAGES,
                     {"role": "user", "content": folded},
                 ],
                 response_format={"type": "json_object"},
