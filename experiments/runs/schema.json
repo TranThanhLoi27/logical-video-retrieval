@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MACE-VR Experiment Run Record",
+  "type": "object",
+  "required": [
+    "run_id",
+    "date_utc",
+    "git_commit_or_bundle_hash",
+    "dataset",
+    "split_size_N",
+    "config_snapshot",
+    "parsed_cache_sha256",
+    "refbank_sha256",
+    "refbank_zero_leakage_verified",
+    "active_modalities",
+    "metrics",
+    "peak_vram_gb",
+    "wall_clock_sec",
+    "notes"
+  ],
+  "properties": {
+    "run_id": { "type": "string", "minLength": 1 },
+    "date_utc": { "type": "string", "minLength": 1 },
+    "git_commit_or_bundle_hash": { "type": "string" },
+    "dataset": { "type": "string" },
+    "split_size_N": { "type": "integer", "minimum": 1 },
+    "config_snapshot": { "type": "object" },
+    "parsed_cache_sha256": { "type": ["string", "null"] },
+    "refbank_sha256": { "type": ["string", "null"] },
+    "refbank_zero_leakage_verified": { "type": "boolean" },
+    "active_modalities": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "metrics": { "type": "object" },
+    "peak_vram_gb": { "type": ["number", "null"] },
+    "wall_clock_sec": { "type": ["number", "null"] },
+    "notes": { "type": "string" }
+  },
+  "additionalProperties": true
+}

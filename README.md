@@ -120,3 +120,10 @@ python -m method.scripts.eval_negbench_msrvtt \
 - `kaggle_bundle/baselines_kernel/run_baselines.py` — NegBench 4-frame vs 16-frame baseline comparison runner
 - `RESEARCH_WORKLOG.md` — Persistent experiment chronicle, weakness diagnoses, & literature log
 - `report.md` — Full Vietnamese technical methodology report
+
+## Governance & Kaggle Workflow
+- [`AGENTS.md`](AGENTS.md) — Canonical multi-agent governance, SSOT hierarchy, and scientific rules
+- [`CHANGELOG_AGENTS.md`](CHANGELOG_AGENTS.md) — Chronological agent change log
+- [`experiments/EXPERIMENT_LEDGER.md`](experiments/EXPERIMENT_LEDGER.md) — Structured experiment provenance ledger
+- [`docs/CITATIONS_REGISTRY.md`](docs/CITATIONS_REGISTRY.md) — Verified citations and external baseline provenance
+- [`KAGGLE_WORKFLOW.md`](KAGGLE_WORKFLOW.md) — Standardized Kaggle Pass-1 preprocessing and `--pull-cache` workflow
