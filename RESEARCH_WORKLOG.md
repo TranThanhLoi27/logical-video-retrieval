@@ -109,3 +109,8 @@
   - Xác nhận **`R-Neg@1`** chính là `msrvtt-negated-video_retrieval_recall@1` trong [`retrieval.py`](datasets/negbench/benchmarks/src/evaluation/retrieval.py#L97-L101) của NegBench — tức chính là con số `R@1` (`34.90%` ở `v15`) mà [`eval_negbench_msrvtt.py`](method/scripts/eval_negbench_msrvtt.py) đang in ra trên file `msr_vtt_retrieval_rephrased_llama.csv` (chỉ khác nhãn in `R@1` vs `R-Neg@1`).
 - **2026-12-22 — Yêu cầu 15 (Chuẩn hóa báo cáo đồng thời cả 2 chỉ số `R-Neg` & `R-Std`):**
   - Cập nhật [`eval_negbench_msrvtt.py`](method/scripts/eval_negbench_msrvtt.py) bổ sung `--std-csv` (tự động nhận `msr_vtt_retrieval.csv` cùng thư mục với `--csv`) và đổi nhãn in rõ thành `R-Neg@1/5/10` + `R-Std@1/5/10` tái sử dụng trực tiếp `all_frames` đã index (chỉ tốn vài giây GPU cho `R-Std`). Quy ước từ nay mọi lượt chạy Retrieval đều xuất đủ cả 2 chỉ số.
+  - **Kết quả `MACE-VR v15 (ViT-B/16, max_frames=4)`** từ [`official_audit_results.txt`](kaggle_results_official_audit_v2/official_audit_results.txt):
+    - Stage 1: `R-Neg@1=32.50% | R-Neg@5=55.10% | R-Neg@10=67.60% | R-Neg@100=91.50%`
+    - **Stage 2: `R-Neg@1=32.60% | R-Neg@5=55.40% | R-Neg@10=67.40% | UNSAT=0.00%`** *(Stage 2 vượt Stage 1!)*
+    - `Counterfactual Negation Check (N=200)`: `Clean max_V=0.1389` vs `Violated max_V=0.6391`, **`ScoreDropRate=92.50%`**.
+  - **Fix Part A (`bpe_simple_vocab_16e6.txt.gz`):** Lượt v2 của phần NegBench gốc thiếu `.gz` do Kaggle tự giải nén `.gz` khi mount Dataset; đã vá tự nén lại `.gz` (hoặc tải từ GitHub `open_clip`) và đẩy chạy lại Kernel v3 (chỉ chạy Part A chính chủ NegBench).

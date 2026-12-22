@@ -49,6 +49,22 @@ else:
         zf.extractall(nb_dir)
 assert (nb_dir / "src" / "evaluation" / "eval_negation.py").exists(), f"Missing eval_negation.py in {nb_dir}"
 
+# Ensure bpe_simple_vocab_16e6.txt.gz exists (Kaggle auto-decompresses .gz files on mount)
+bpe_gz = nb_dir / "src" / "open_clip" / "bpe_simple_vocab_16e6.txt.gz"
+bpe_txt = nb_dir / "src" / "open_clip" / "bpe_simple_vocab_16e6.txt"
+if not bpe_gz.exists():
+    import gzip
+    if bpe_txt.exists():
+        with open(bpe_txt, "rb") as f_in, gzip.open(bpe_gz, "wb") as f_out:
+            shutil.copyfileobj(f_in, f_out)
+        print(f"Re-compressed {bpe_txt.name} -> {bpe_gz.name}", flush=True)
+    else:
+        urllib.request.urlretrieve(
+            "https://github.com/mlfoundations/open_clip/raw/main/src/open_clip/bpe_simple_vocab_16e6.txt.gz",
+            str(bpe_gz),
+        )
+        print(f"Downloaded {bpe_gz.name}", flush=True)
+
 # 3. Download MSR-VTT videos & symlink NegBench's official expected path: data/video/MSRVTT/videos/all
 msrvtt_dir = TEMP / "msrvtt"
 msrvtt_dir.mkdir(parents=True, exist_ok=True)
@@ -185,65 +201,9 @@ for idx, (label, arch, pretrained, use_qgelu, mf) in enumerate(runs):
     print(line, flush=True)
     summary_lines.append(line)
 
-# 5. Part B: Evaluate OUR MACE-VR v15 at max_frames=4
-summary_lines.append("")
-summary_lines.append("=== Part B: MACE-VR v15 with max_frames=4 ===")
-print("Installing open_clip_torch for MACE-VR v15 (max_frames=4)...", flush=True)
-subprocess.run([sys.executable, "-m", "pip", "install", "-q", "open_clip_torch", "opencv-python-headless"], check=True)
-
-if (WORK / "method").exists():
-    shutil.rmtree(WORK / "method")
-method_matches = list(Path("/kaggle/input").rglob("pipeline.py"))
-if method_matches:
-    print(f"Found auto-unzipped method/ at: {method_matches[0].parent}", flush=True)
-    shutil.copytree(method_matches[0].parent, WORK / "method", dirs_exist_ok=True)
-else:
-    method_zips = list(Path("/kaggle/input").rglob("method.zip"))
-    if not method_zips:
-        raise FileNotFoundError("Could not find pipeline.py or method.zip in /kaggle/input")
-    with zipfile.ZipFile(method_zips[0], "r") as zf:
-        zf.extractall(WORK)
-
-parsed_cache_src = next(Path("/kaggle/input").rglob("parsed_cache.jsonl"))
-shutil.copy2(parsed_cache_src, WORK / "parsed_cache.jsonl")
-
-mace_env = os.environ.copy()
-mace_env["PYTHONPATH"] = str(WORK)
-refbank_path = TEMP / "msrvtt_refbank.pt"
-subprocess.run(
-    [
-        sys.executable, "-m", "method.scripts.build_msrvtt_refbank",
-        "--video-dir", str(msrvtt_dir / "video"),
-        "--test-csv", str(DATA_IN / "msr_vtt_retrieval_rephrased_llama.csv"),
-        "--out", str(refbank_path),
-        "--num-clips", "2000",
-        "--device", "cuda",
-    ],
-    cwd=str(WORK),
-    env=mace_env,
-    check=True,
-)
-p_mace = subprocess.run(
-    [
-        sys.executable, "-m", "method.scripts.eval_negbench_msrvtt",
-        "--task", "retrieval",
-        "--video-dir", str(msrvtt_dir / "video"),
-        "--csv", str(DATA_IN / "msr_vtt_retrieval_rephrased_llama.csv"),
-        "--refbank", str(refbank_path),
-        "--parsed-cache", str(WORK / "parsed_cache.jsonl"),
-        "--max-frames", "4",
-        "--device", "cuda",
-    ],
-    cwd=str(WORK),
-    env=mace_env,
-    capture_output=True,
-    text=True,
-)
-print(p_mace.stdout, flush=True)
-print(p_mace.stderr, file=sys.stderr, flush=True)
-summary_lines.extend(p_mace.stdout.strip().splitlines())
 summary_lines.append(f"Total Elapsed: {time.time() - t0:.1f}s")
-
 out_path = WORK / "official_audit_results.txt"
 out_path.write_text("\n".join(summary_lines) + "\n", encoding="utf-8")
 print(f"Saved audit results to {out_path}", flush=True)
+if __name__ == "__main__":
+    pass
