@@ -1,0 +1,65 @@
+# Research & Experiment Worklog — MACE-VR (Logical Video Retrieval)
+
+> **Tệp nhật ký nghiên cứu sống:** Ghi lại toàn bộ chẩn đoán kỹ thuật, tài liệu tham khảo đã kiểm chứng, thay đổi mã nguồn và kết quả thực nghiệm qua từng phiên bản trên **NegBench MSR-VTT ($N = 1{,}000$)** để phục vụ tổng hợp báo cáo, slide bảo vệ và tái lập thực nghiệm.
+
+---
+
+## 1. Tổng hợp kết quả thực nghiệm qua các phiên bản (`v6` $\to$ `v15`)
+
+| Phiên bản | Thay đổi kiến trúc / Hiệu chỉnh chính | Stage 1 Retrieval (`R@1 / R@5 / R@10`) | **Stage 2 Retrieval (`R@1 / R@5 / R@10`)** | `UNSAT` | `MCQ Overall` *(Pos / Hybrid / Neg)* | Tổng thời gian Kaggle T4 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **`v6`** | `Qwen2.5-1.5B` zero-shot tách truy vấn (lệch cấu trúc, nhiều câu bị gán sai) | — | `0.00% / 0.50% / 0.80%` | `27.90%` | `30.30%` *(11.94% / 28.21% / 49.58%)* | — |
+| **`v7`** | Nâng lên `Qwen2.5-3B-Instruct` 4-shot + WordNet WSD guard; còn kẹp chặt ngưỡng UNSAT | — | `0.10% / 0.50% / 0.80%` | `98.60%` | `35.40%` *(34.93% / 26.92% / 43.34%)* | — |
+| **`v10`** | Sửa lỗi UNSAT & chuẩn hóa thang điểm; Uniform `1s` + ClearCLIP `1×1` | `24.40% / 41.90% / 51.90%` *(R@100: 80.40%)* | `25.80% / 41.60% / 49.00%` | `0.20%` | `53.10%` *(88.36% / 58.65% / 14.73%)* | — |
+| **`v11`** | Thử nghiệm `dHash` keyframe + Dual-Scale (`2*min`) | `18.70% / 33.70% / 41.50%` *(R@100: 66.90%)* | `8.80% / 13.70% / 16.90%` | `0.10%` | `44.80%` *(93.13% / 22.44% / 18.70%)* | — |
+| **`v12`** | Sửa `center z_A=1.5`, bảo toàn bất biến `min_t`, `top_m=150` | `19.70% / 33.90% / 42.20%` *(R@100: 67.80%)* | `19.00% / 31.40% / 37.20%` | `0.10%` | **`60.40%`** *(93.13% / 52.88% / 35.98%)* | Retrieval `30:44` + MCQ `04:47` |
+| **`v13`** | Tối ưu Stage 1 (`16` frame đều `np.linspace`, `0.5*mean + 0.5*max` tile, `0.5*mean + 0.5*top1/3` video pooling, `alpha_steer=0.008`, `top_m=200`) | **`35.00% / 57.30% / 68.40%`** *(R@100: 93.20%)* | `31.10% / 51.90% / 63.30%` | `0.00%` | Chỉ đánh giá Retrieval | `3654.84s` (**~60.9 phút**: Indexing `05:18`, Stage 2 `52:18`) |
+| **`v14`** | **Vector hóa Stage 2**: trích trước `patch_q` (`int8`) khi Index, `_int8_gpu_cache`, `searchsorted` p-value batch (`batch_size=128`), bỏ kẹp trần sigmoid $s_{\text{pos}}$, đổi `v_agg = 0.2*v_max + 0.8*v_second`, `tau_p=0.020`, `lambda=0.50` | **`35.00% / 57.30% / 68.40%`** *(R@100: 93.20%)* | `31.90% / 53.90% / 64.80%` | `0.00%` | Chỉ đánh giá Retrieval | **`971.08s`** (**~16.2 phút**: Indexing `04:37`, Stage 2 `08:36` — **nhanh hơn 6.1x ở Stage 2**) |
+| **`v15`** *(hiện tại)* | **Stage 2 xác định phủ định thực chất**: NACLIP $3\times 3$ smoothing, Auto-Context Orthogonal ($A \perp B_k$), sửa cắt đuôi RefBank (`2.8*sigma`, trần 8%) + CRC32 fingerprint cache, khóa `E_lex` chính xác, Fisher Dual-Scale $\sqrt{p_{\text{patch}}\cdot p_{\text{cls}}}$, `H_k[:2]`, `temporal_motion_guard`, `tau_p=0.030`, `lambda=0.40` | `34.90% / 56.80% / 68.20%` *(R@100: 92.80%)* | **`34.90% / 56.70% / 68.10%`** | `0.00%` | Chỉ đánh giá Retrieval + Counterfactual Check | `1142.60s` (**~19.0 phút**: Indexing `04:33`, Eval `10:54`) |
+
+- **Kiểm định Phản thực tế (`Counterfactual Negation Check | N=200`) ở `v15`:**
+  - Video sạch *(truy vấn phủ định `negative_concept` gốc)*: **`Clean max_V = 0.1921`**
+  - Video vi phạm thật *(đảo sang phủ định `positive_concept1` đang có mặt trong chính video đó)*: **`Violated max_V = 0.7023`** (**gấp 3.66×**)
+  - Tỷ lệ bắt và đánh tụt điểm video vi phạm (**`ScoreDropRate`**): **`92.00%`** ($184/200$ video).
+
+---
+
+## 2. Chẩn đoán khoa học & Tài liệu nghiên cứu đã đối chiếu (2024–2026)
+
+### A. Phân tích dữ liệu thực tế trên 1,000 câu NegBench MSR-VTT Retrieval (`parsed_cache.jsonl`)
+- Tổng số ràng buộc phủ định khớp được: **`987`** trên `1,000` truy vấn.
+- **`H_k` rỗng:** **`868/987 (87.9%)`** — đa phần là phủ định cảnh/hoạt động toàn cục (`rel_k`: `global=723`, `co_object=166`, `intrinsic_attr=98`).
+- **`C_keep` rỗng:** **`986/987 (99.9%)`** — mạch bảo vệ trực giao gần như bị vô hiệu hóa ở các bản `v10–v14`.
+- **`E_lex > 1`:** **`965/987 (97.8%)`** — nhiều từ đồng nghĩa từ LLM bị trôi nghĩa sang siêu khái niệm (*"instrument" $\to$ "tool"*, *"rock" $\to$ "mountain"*, *"watching" $\to$ "stare"*), làm Bonferroni $\min_b p_b$ phạt nhầm Ground Truth.
+- **Phân bố `scope_k`:** `static_frame=945`, `micro_temporal=28`, `hybrid_OR=8`, `hybrid_AND=6`.
+
+### B. Lý do Stage 1 đạt `35.00% R@1` cao hơn baseline NegBench (`ViT-B/32`, 4 frame)
+1. **Method 1 loại bỏ nhiễu phủ định khỏi $A$:** CLIP gốc mắc *affirmation bias* khi nhét cả cụm `"no ice skating"` vào vector truy vấn; Method 1 tách sạch thành $A$ và $B_k$ riêng, đồng thời Stage 1 vẫn chấm nhẹ `z_k_matrix` ($\alpha_{\text{steer}}=0.008$).
+2. **Độ phủ thị giác & thời gian:** NegBench mặc định chạy **`ViT-B/32` center-crop 4 frame** + `mean` đều (`VideoCLIP`), trong khi Stage 1 dùng **`ViT-B/16` Multi-Tile 16:9**, tối đa **16 frame**, và gộp `0.5*mean + 0.5*Top-1/3 mean`.
+3. **Nhu cầu đối chứng công bằng:** Đã tạo kernel riêng tại [`kaggle_bundle/baselines_kernel/run_baselines.py`](kaggle_bundle/baselines_kernel/run_baselines.py) để đo lại các baseline (**OpenAI CLIP `ViT-B/32`, `ViT-B/16`, `ViT-L/14`, `NegCLIP`, `ConCLIP`**) ở cả **`4 frame`** lẫn **`16 frame`** theo đúng chuẩn `UniformFrameSampler + VideoCLIP`.
+
+### C. Các công trình nghiên cứu đã tổng hợp để sửa Stage 2 (`v15`)
+1. **ClearCLIP** (Lan et al., *ECCV 2024*, `arXiv:2407.12442`) & **SCLIP** (Wang et al., *ECCV 2024*, `arXiv:2312.01597`): Tách bỏ residual & FFN ở tầng cuối để giữ tính cục bộ, nhưng yếu ở khái niệm toàn cục nếu thiếu đồng thuận `[CLS]`.
+2. **NACLIP** (*"Pay Attention to Your Neighbours"*, Hajimiri et al., *WACV 2025*, `arXiv:2404.08181`): Ràng buộc nhất quán lân cận không gian ($3\times 3$ Gaussian) dập gai nhiễu đơn pixel.
+3. **LHT-CLIP** (Zhou et al., `arXiv:2510.23894`) & **Vision Transformers Need Registers** (Darcet et al., *ICLR 2024*): Chỉ ra các *abnormal / register tokens* gây gai nhiễu nền trong các tầng cuối ViT.
+4. **Saying No by Asking Yes (NAES)** (Pokhrel et al., `arXiv:2611.08331`): *Affirmative Decomposition + Evidence Reflection* đưa bằng chứng khẳng định và phủ định về thang cạnh tranh thống nhất.
+5. **Know-Thy-Not (KTN)** (Kim et al., `arXiv:2610.17440`): Thiếu hụt chiều từ chối (*Visual Rejection Dimension*) và sự cần thiết của đối chứng khẳng định vs. phủ định.
+6. **SpaceVLM / SpaceVLM-DRC** (Ranjbar et al.; Pokhrel & Sheshappanavar, *CVPR 2026 Workshop*): *Dynamic Repulsion with Context Anchoring* — dùng $A$ làm neo bối cảnh để đẩy lùi $B_k$ theo phần dư trực giao mà không làm hỏng thứ hạng $A$.
+7. **QB-Norm / CSLS** (Bogolin et al., *CVPR 2022*): Giảm thiên kiến *hubness* trên không gian cosine zero-shot qua tập tham chiếu.
+8. **NegBench** (Alhamoud et al., *CVPR 2025*, `arXiv:2501.09425`): Bộ chuẩn `MSR-VTT Retrieval-Neg` và `MCQ-Neg`.
+
+---
+
+## 3. Nhật ký phiên làm việc theo từng yêu cầu
+
+- **2026-12-22 — Yêu cầu 1 & 2 (`v14` — Tăng tốc & Sửa tụt điểm Stage 2):**
+  - Xác định Stage 2 ở `v13` chiếm **`52:18` / `60.9 phút` (~85%)** do trích lại từng patch đơn lẻ khi eval và đồng bộ `.item()` liên tục.
+  - Vector hóa toàn bộ Stage 2 (`patch_q int8`, `_int8_gpu_cache`, `searchsorted` p-value batch 128), giảm tổng thời gian Kaggle từ `60.9 phút` xuống **`16.2 phút`** (Stage 2 còn `08:36`, nhanh hơn **6.1×**); điểm Stage 2 Retrieval tăng từ `31.10%` lên **`31.90% R@1 / 53.90% R@5 / 64.80% R@10`**.
+- **2026-12-22 — Yêu cầu 3 (Giải thích nguyên nhân Stage 1 `35.00%` cao hơn baseline NegBench):**
+  - Đối chiếu trực tiếp [`video_dataset.py`](datasets/negbench/benchmarks/src/training/video_utils/video_dataset.py), [`model.py`](datasets/negbench/benchmarks/src/training/video_utils/model.py) và [`eval_negbench_msrvtt.py`](method/scripts/eval_negbench_msrvtt.py) về 4 yếu tố: Method 1 gột bỏ nhiễu $B_k$ khỏi $A$, Stage 1 vẫn chấm nhẹ `z_k_matrix`, đặc thù `NegBench MSR-VTT Retrieval`, và `ViT-B/16` Multi-Tile 16-frame + `Top-1/3` pooling vs `ViT-B/32` 4-frame `mean`.
+- **2026-12-22 — Yêu cầu 4 (`v15` — Tìm & sửa triệt để điểm yếu xác định phủ định ở Stage 2):**
+  - Kiểm tra 987 ràng buộc trong `parsed_cache.jsonl` $\to$ phát hiện 5 điểm yếu gốc (chết `C_keep` 99.9%, drift `E_lex` 97.8%, thiếu neo `H_k` 87.9%, lỗi cắt 30% đuôi trên `RefBank`, thiếu đối chứng cạnh tranh & NACLIP smoothing).
+  - Triển khai & đẩy Kaggle **`v15`** (commit `c5a986a`, **12/12 unit test đạt `OK`**). Kết quả đạt **`34.90% R@1 / 56.70% R@5 / 68.10% R@10`**, xóa sạch khoảng cách thua Stage 1, kèm `Counterfactual Negation Check`: `ScoreDropRate = 92.00%` (`0.1921` vs `0.7023`).
+- **2026-12-22 — Yêu cầu 5 (Chạy thử nghiệm các baseline 4 frame thành 16 frame & thiết lập Nhật ký `.md`):**
+  - Viết script đối chứng công bằng [`kaggle_bundle/baselines_kernel/run_baselines.py`](kaggle_bundle/baselines_kernel/run_baselines.py) đánh giá `OpenAI CLIP (ViT-B/32, ViT-B/16, ViT-L/14)`, `NegCLIP`, `ConCLIP` (cùng tùy chọn checkpoint Drive của NegBench) tại cả **`4 frame`** và **`16 frame`** trên cả `Negated` lẫn `Standard MSR-VTT`.
+  - Đẩy chạy Kaggle Kernel [`tthanhloi2007/negbench-16frame-baselines`](https://www.kaggle.com/code/tthanhloi2007/negbench-16frame-baselines) (**đang `RUNNING`**); tạo [`RESEARCH_WORKLOG.md`](RESEARCH_WORKLOG.md) và cập nhật [`README.md`](README.md) lên GitHub (`main`).

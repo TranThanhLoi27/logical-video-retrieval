@@ -72,10 +72,11 @@ python -m method.scripts.eval_negbench_msrvtt \
 ```
 *Mẹo:*
 - Nếu không chạy Bước 4 trước, bạn có thể truyền `--hf-model Qwen/Qwen2.5-3B-Instruct` trực tiếp vào `eval_negbench_msrvtt` để LLM tách câu ngay trong lúc chạy.
-- Các cờ thử nghiệm mở rộng (tắt mặc định để giữ cấu hình đạt `25.80% R@1` ở v10): `--use-dhash --stride-sec 0.5` (tách keyframe theo bit-change `dHash` + lọc nhòe Laplacian) và `--dual-scale-cls` (kết hợp `1×1` ClearCLIP với `[CLS]` ở ràng buộc toàn cục).
+- Từ **v15**, hệ thống bật mặc định **NACLIP $3\times 3$ smoothing**, **Auto-Context Orthogonal**, **Strict Primary Concept**, và **Fisher Dual-Scale (`1×1` ClearCLIP × `[CLS]`)** cho nhãn toàn cục; có thể tắt từng thành phần để ablation bằng `--no-naclip`, `--no-auto-orth`, `--no-strict-concept`, `--no-dual-scale-cls`, hoặc bật keyframe dHash bằng `--use-dhash --stride-sec 0.5`.
 
 ### Chạy trọn gói 1-Click trên Kaggle GPU (`T4 / P100`)
-Script [`kaggle_bundle/kernel/run_mace_vr.py`](kaggle_bundle/kernel/run_mace_vr.py) tự động cài package, tải `MSRVTT_Videos.zip`, tự chạy `preparse_queries` (nếu chưa có `parsed_cache.jsonl`), dựng `RefBank`, và xuất kết quả ra `results.txt`.
+- Pipeline chính: [`kaggle_bundle/kernel/run_mace_vr.py`](kaggle_bundle/kernel/run_mace_vr.py) tự động cài package, tải `MSRVTT_Videos.zip`, chạy `preparse_queries` (nếu chưa có cache), dựng `RefBank`, chạy Retrieval + Counterfactual Negation Check và xuất `results.txt`.
+- Đối chứng baseline `4-frame` vs `16-frame`: [`kaggle_bundle/baselines_kernel/run_baselines.py`](kaggle_bundle/baselines_kernel/run_baselines.py) đánh giá `OpenAI CLIP ViT-B/32, ViT-B/16, ViT-L/14`, `NegCLIP`, `ConCLIP` ở cả 4 frame và 16 frame theo đúng chuẩn `UniformFrameSampler + VideoCLIP`.
 
 ---
 
@@ -85,15 +86,23 @@ Script [`kaggle_bundle/kernel/run_mace_vr.py`](kaggle_bundle/kernel/run_mace_vr.
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | **v6** (`Qwen2.5-1.5B` zero-shot) | `0.00%` | `0.50%` | `0.80%` | `27.90%` | `30.30%` | `11.94%` | `28.21%` | **`49.58%`** |
 | **v7** (`Qwen2.5-3B` + 4-shot + Guard) | `0.10%` | `0.50%` | `0.80%` | `98.60%` | `35.40%` | `34.93%` | `26.92%` | `43.34%` |
-| **v10 Stage 1 Coarse** | `24.40%` | **`41.90%`** | **`51.90%`** | — | — | — | — | — |
-| **v10 (`Uniform 1s + ClearCLIP 1×1`)** | **`25.80%`** | `41.60%` | `49.00%` | `0.20%` | **`53.10%`** | `88.36%` | **`58.65%`** | `14.73%` |
-| **v11** (`dHash` + Dual-Scale `[CLS]` + Clean Parser) | `8.80%` | `13.70%` | `16.90%` | **`0.10%`** | `44.80%` | **`93.13%`** | `22.44%` | `18.70%` |
+| **v10 Stage 1 Coarse** | `24.40%` | `41.90%` | `51.90%` | — | — | — | — | — |
+| **v10 (`Uniform 1s + ClearCLIP 1×1`)** | `25.80%` | `41.60%` | `49.00%` | `0.20%` | `53.10%` | `88.36%` | **`58.65%`** | `14.73%` |
+| **v11** (`dHash` + Dual-Scale `2*min`) | `8.80%` | `13.70%` | `16.90%` | `0.10%` | `44.80%` | **`93.13%`** | `22.44%` | `18.70%` |
+| **v12** (`z_A` centered + `min_t` invariant) | `19.00%` | `31.40%` | `37.20%` | `0.10%` | **`60.40%`** | **`93.13%`** | `52.88%` | `35.98%` |
+| **v13** (`16f` + Top-1/3 Stage 1, 60.9m) | `31.10%` | `51.90%` | `63.30%` | `0.00%` | — | — | — | — |
+| **v14** (Vectorized Stage 2 `int8`, 16.2m) | `31.90%` | `53.90%` | `64.80%` | `0.00%` | — | — | — | — |
+| **v15** (`NACLIP` + `AutoOrth` + `Fisher`, 19.0m) | **`34.90%`** | **`56.70%`** | **`68.10%`** | `0.00%` | — | — | — | — |
+
+*Ở `v15`: Stage 1 đạt `34.90% / 56.80% / 68.20%`; kiểm định phản thực tế trên $200$ video thật đạt `Clean max_V = 0.1921` vs `Violated max_V = 0.7023`, `ScoreDropRate = 92.00%`.*
 
 ---
 
 ## Repository Structure
 - `method/` — Core implementation (`config.py`, `method1_decomposer.py`, `tiling_voronoi.py`, `clearclip_extractor.py`, `calibration_bank.py`, `spatial_grounding.py`, `scoring_pipeline.py`, `pipeline.py`)
 - `method/scripts/` — Offline LLM decomposer (`preparse_queries.py`), RefBank builder (`build_msrvtt_refbank.py`), and NegBench MSR-VTT runner (`eval_negbench_msrvtt.py`)
-- `method/tests/test_method.py` — Unit tests verifying mathematical invariants & parser guards
-- `kaggle_bundle/kernel/run_mace_vr.py` — Self-contained Kaggle GPU runner
+- `method/tests/test_method.py` — Unit tests (12/12 passing) verifying mathematical invariants, NACLIP smoothing, & parser guards
+- `kaggle_bundle/kernel/run_mace_vr.py` — Self-contained Kaggle GPU runner (`v15`)
+- `kaggle_bundle/baselines_kernel/run_baselines.py` — NegBench 4-frame vs 16-frame baseline comparison runner
+- `RESEARCH_WORKLOG.md` — Persistent experiment chronicle, weakness diagnoses, & literature log
 - `report.md` — Full Vietnamese technical methodology report

@@ -1,0 +1,14 @@
+{
+  "id": "tthanhloi2007/negbench-16frame-baselines",
+  "title": "negbench-16frame-baselines",
+  "code_file": "run_baselines.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["tthanhloi2007/mace-vr-code-and-csvs"],
+  "competition_sources": [],
+  "kernel_sources": []
+}
