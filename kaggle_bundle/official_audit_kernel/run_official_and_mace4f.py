@@ -30,15 +30,23 @@ subprocess.run(
     check=True,
 )
 
-# 2. Extract official NegBench benchmarks/ repo from dataset zip
+# 2. Copy official NegBench benchmarks/ repo (Kaggle auto-unzips dataset zips into /kaggle/input)
 nb_dir = TEMP / "negbench_benchmarks"
 if nb_dir.exists():
     shutil.rmtree(nb_dir)
-nb_zip = DATA_IN / "negbench_benchmarks.zip"
-if not nb_zip.exists():
-    nb_zip = list(Path("/kaggle/input").rglob("negbench_benchmarks.zip"))[0]
-with zipfile.ZipFile(nb_zip, "r") as zf:
-    zf.extractall(nb_dir)
+eval_neg_matches = list(Path("/kaggle/input").rglob("eval_negation.py"))
+if eval_neg_matches:
+    nb_src = eval_neg_matches[0].parents[2]  # .../src/evaluation/eval_negation.py -> benchmarks root
+    print(f"Found auto-unzipped NegBench benchmarks at: {nb_src}", flush=True)
+    shutil.copytree(nb_src, nb_dir, dirs_exist_ok=True)
+else:
+    nb_zips = list(Path("/kaggle/input").rglob("negbench_benchmarks.zip"))
+    if not nb_zips:
+        raise FileNotFoundError(
+            f"Could not find eval_negation.py or negbench_benchmarks.zip in /kaggle/input; DATA_IN={list(DATA_IN.iterdir())}"
+        )
+    with zipfile.ZipFile(nb_zips[0], "r") as zf:
+        zf.extractall(nb_dir)
 assert (nb_dir / "src" / "evaluation" / "eval_negation.py").exists(), f"Missing eval_negation.py in {nb_dir}"
 
 # 3. Download MSR-VTT videos & symlink NegBench's official expected path: data/video/MSRVTT/videos/all
@@ -185,11 +193,16 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "open_clip_torch",
 
 if (WORK / "method").exists():
     shutil.rmtree(WORK / "method")
-method_zip = DATA_IN / "method.zip"
-if not method_zip.exists():
-    method_zip = list(Path("/kaggle/input").rglob("method.zip"))[0]
-with zipfile.ZipFile(method_zip, "r") as zf:
-    zf.extractall(WORK)
+method_matches = list(Path("/kaggle/input").rglob("pipeline.py"))
+if method_matches:
+    print(f"Found auto-unzipped method/ at: {method_matches[0].parent}", flush=True)
+    shutil.copytree(method_matches[0].parent, WORK / "method", dirs_exist_ok=True)
+else:
+    method_zips = list(Path("/kaggle/input").rglob("method.zip"))
+    if not method_zips:
+        raise FileNotFoundError("Could not find pipeline.py or method.zip in /kaggle/input")
+    with zipfile.ZipFile(method_zips[0], "r") as zf:
+        zf.extractall(WORK)
 
 parsed_cache_src = next(Path("/kaggle/input").rglob("parsed_cache.jsonl"))
 shutil.copy2(parsed_cache_src, WORK / "parsed_cache.jsonl")
