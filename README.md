@@ -96,6 +96,20 @@ python -m method.scripts.eval_negbench_msrvtt \
 
 *Ở `v15`: Stage 1 đạt `34.90% / 56.80% / 68.20%`; kiểm định phản thực tế trên $200$ video thật đạt `Clean max_V = 0.1921` vs `Violated max_V = 0.7023`, `ScoreDropRate = 92.00%`.*
 
+### Fair Same-Frame Comparison (`16 frames` vs `4 frames` on NegBench MSR-VTT Retrieval, $N = 1,000$)
+
+| Method / Model | Backbone | Tuned Weights? | `4f-Neg` (`R@1 / R@5 / R@10`) | `16f-Neg` (`R@1 / R@5 / R@10`) | `16f-Std` (`R@1 / R@5`) |
+|---|---|---:|---:|---:|---:|
+| OpenAI CLIP (`openai`) | `ViT-B/32` | No | `23.30% / 47.30% / 57.80%` | `25.20% / 49.10% / 59.10%` | `30.60% / 52.00%` |
+| OpenAI CLIP (`openai`) | **`ViT-B/16`** | No | `28.00% / 49.90% / 60.30%` | `28.80% / 50.20% / 60.70%` | `34.00% / 54.80%` |
+| OpenAI CLIP (`openai`) | `ViT-L/14` | No | `29.50% / 52.70% / 61.90%` | `29.60% / 53.10% / 62.70%` | `34.40% / 59.30%` |
+| ConCLIP (`jaisidhsingh/conclip`) | `ViT-B/32` | Yes | `24.00% / 45.70% / 55.50%` | `25.60% / 46.60% / 56.00%` | `31.80% / 55.30%` |
+| ConCLIP (`jaisidhsingh/conclip`) | **`ViT-B/16`** | Yes | `27.80% / 50.70% / 59.60%` | `29.10% / 50.70% / 59.70%` | `34.10% / 56.30%` |
+| CLIP + CC12M-NegFull (`CVPR 25`) | `ViT-B/32` | Yes (~70M) | `25.70% / 48.30% / 57.70%` | `27.00% / 49.90% / 59.90%` | `28.70% / 52.70%` |
+| NegCLIP + CC12M-NegFull (`CVPR 25`) | `ViT-B/32` | Yes (~70M) | `29.70% / 54.70% / 63.90%` | `29.50% / 55.80% / 64.20%` | `33.70% / 57.20%` |
+| NegCLIP (`ICLR 23`) | `ViT-B/32` | Yes | `30.40% / 53.90% / 65.00%` | `32.20% / 56.00% / 65.10%` | `34.10% / 58.50%` |
+| **`MACE-VR v15` (Ours)** | **`ViT-B/16`** | **No (Frozen)** | — | **`34.90% / 56.70% / 68.10%`** | — |
+
 ---
 
 ## Repository Structure

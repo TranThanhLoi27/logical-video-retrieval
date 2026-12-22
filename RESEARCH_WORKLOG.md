@@ -63,3 +63,21 @@
 - **2026-12-22 — Yêu cầu 5 (Chạy thử nghiệm các baseline 4 frame thành 16 frame & thiết lập Nhật ký `.md`):**
   - Viết script đối chứng công bằng [`kaggle_bundle/baselines_kernel/run_baselines.py`](kaggle_bundle/baselines_kernel/run_baselines.py) đánh giá `OpenAI CLIP (ViT-B/32, ViT-B/16, ViT-L/14)`, `NegCLIP`, `ConCLIP` (cùng tùy chọn checkpoint Drive của NegBench) tại cả **`4 frame`** và **`16 frame`** trên cả `Negated` lẫn `Standard MSR-VTT`.
   - Đẩy chạy Kaggle Kernel [`tthanhloi2007/negbench-16frame-baselines`](https://www.kaggle.com/code/tthanhloi2007/negbench-16frame-baselines) (**đang `RUNNING`**); tạo [`RESEARCH_WORKLOG.md`](RESEARCH_WORKLOG.md) và cập nhật [`README.md`](README.md) lên GitHub (`main`).
+- **2026-12-22 — Yêu cầu 6 (Làm rõ cơ chế lấy mẫu tối đa 16 frame trước Stage 1 & Stage 2):**
+  - Xác nhận bước `Indexing Test Videos` ([`sample_video_frames`](method/scripts/eval_negbench_msrvtt.py#L41-L87)) chia video trước theo tỷ lệ ~1 frame/giây (`n_target = min(16, round(duration / 1.0))`); Stage 1 chạy `[CLS]` trên toàn bộ $\le 16$ frame của cả 1,000 video để chọn Top-200 video, còn Stage 2 chọn tối đa `v_eval_per_video = 12` frame đại diện mỗi video trong Top-200 để kiểm định patch ClearCLIP/NACLIP.
+- **2026-12-22 — Yêu cầu 7 (Kết quả đối chứng công bằng các Baseline NegBench ở `4 frame` vs `16 frame`):**
+  - Hoàn tất đánh giá toàn bộ **7 kiến trúc / checkpoint độc lập** trên `NegBench MSR-VTT Retrieval` ($N = 1{,}000$, cả tập Phủ định `Neg` và Khẳng định `Std`, xác nhận `missing=0, unexpected=0` tại [`kaggle_results_baselines/baseline_results.txt`](kaggle_results_baselines/baseline_results.txt)):
+
+| Mô hình / Phương pháp | Backbone | Fine-tune thêm | **`4f-Neg` (`R@1 / R@5 / R@10`)** | **`16f-Neg` (`R@1 / R@5 / R@10`)** | `16f-Std` (`R@1 / R@5`) | Chênh `MACE-VR v15` vs `16f-Neg` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **OpenAI CLIP** (`openai`) | `ViT-B/32` | Không | `23.30% / 47.30% / 57.80%` | `25.20% / 49.10% / 59.10%` | `30.60% / 52.00%` | **`+9.70% / +7.60% / +9.00%`** |
+| **OpenAI CLIP** (`openai`) | **`ViT-B/16`** | Không | `28.00% / 49.90% / 60.30%` | **`28.80% / 50.20% / 60.70%`** | `34.00% / 54.80%` | **`+6.10% / +6.50% / +7.40%`** |
+| **OpenAI CLIP** (`openai`) | `ViT-L/14` *(lớn 2.8×)* | Không | `29.50% / 52.70% / 61.90%` | `29.60% / 53.10% / 62.70%` | `34.40% / 59.30%` | **`+5.30% / +3.60% / +5.40%`** |
+| **ConCLIP** *(WACV 2025, Drive/HF)* | `ViT-B/32` | Có | `24.00% / 45.70% / 55.50%` | `25.60% / 46.60% / 56.00%` | `31.80% / 55.30%` | **`+9.30% / +10.10% / +12.10%`** |
+| **ConCLIP** *(WACV 2025, HF)* | **`ViT-B/16`** | Có | `27.80% / 50.70% / 59.60%` | `29.10% / 50.70% / 59.70%` | `34.10% / 56.30%` | **`+5.80% / +6.00% / +8.40%`** |
+| **CLIP + CC12M-NegFull** *(NegBench Drive)* | `ViT-B/32` | Có (~70M câu) | `25.70% / 48.30% / 57.70%` | `27.00% / 49.90% / 59.90%` | `28.70% / 52.70%` | **`+7.90% / +6.80% / +8.20%`** |
+| **NegCLIP + CC12M-NegFull** *(NegBench Drive)* | `ViT-B/32` | Có (~70M câu) | `29.70% / 54.70% / 63.90%` | `29.50% / 55.80% / 64.20%` | `33.70% / 57.20%` | **`+5.40% / +0.90% / +3.90%`** |
+| **NegCLIP** *(ICLR 2023, Drive/HF)* | `ViT-B/32` | Có (Hard Neg) | `30.40% / 53.90% / 65.00%` | `32.20% / 56.00% / 65.10%` | `34.10% / 58.50%` | **`+2.70% / +0.70% / +3.00%`** |
+| **`MACE-VR v15` (Đề xuất)** | **`ViT-B/16`** | **Không** *(Đóng băng)* | — | **`34.90% / 56.70% / 68.10%`** | — | **Đứng đầu toàn bảng** |
+
+  - **Kết luận khoa học rút ra:** Ngay cả khi ép toàn bộ baseline (kể cả `ViT-L/14`, `ConCLIP ViT-B/16`, `NegCLIP`, và `NegCLIP + CC12M-NegFull` train trên 70M câu) lên **`16 frame`**, **`MACE-VR v15`** (dùng `ViT-B/16` đóng băng 100%) vẫn **vượt tất cả ở cả 3 mốc `R@1 / R@5 / R@10`** (`+6.10% R@1` so với cùng `OpenAI CLIP ViT-B/16 16f`, và `+5.80% R@1` so với `ConCLIP ViT-B/16 16f` fine-tuned). Đặc biệt, CLIP gốc khi chuyển từ câu khẳng định sang phủ định bị rớt từ `34.00% -> 28.80%` (`-5.20% R@1`), còn `MACE-VR v15` khôi phục hoàn toàn lên **`34.90%`**.
