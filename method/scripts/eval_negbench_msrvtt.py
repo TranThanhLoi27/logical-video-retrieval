@@ -183,6 +183,12 @@ def main() -> None:
         type=Path,
         default=Path("datasets/negbench/data/evaluation data/videos/msr_vtt_retrieval_rephrased_llama.csv"),
     )
+    parser.add_argument(
+        "--std-csv",
+        type=Path,
+        default=None,
+        help="Optional standard affirmative CSV (auto-detects msr_vtt_retrieval.csv beside --csv).",
+    )
     parser.add_argument("--refbank", type=Path, default=Path("datasets/cache/msrvtt_refbank.pt"))
     parser.add_argument("--clip-model", type=str, default="ViT-B-16")
     parser.add_argument("--qwen-gguf", type=str, default=None)
@@ -321,13 +327,56 @@ def main() -> None:
 
         n = len(df)
         print(
-            f"[Stage 1 Coarse | N={n}] "
-            f"R@1={100*s1_r1/n:.2f}% | R@5={100*s1_r5/n:.2f}% | R@10={100*s1_r10/n:.2f}% | R@100={100*s1_r100/n:.2f}%"
+            f"[Stage 1 Coarse (R-Neg) | N={n}] "
+            f"R-Neg@1={100*s1_r1/n:.2f}% | R-Neg@5={100*s1_r5/n:.2f}% | R-Neg@10={100*s1_r10/n:.2f}% | R-Neg@100={100*s1_r100/n:.2f}%"
         )
         print(
-            f"[NegBench MSR-VTT Retrieval | N={n}] "
-            f"R@1={100*r1/n:.2f}% | R@5={100*r5/n:.2f}% | R@10={100*r10/n:.2f}% | UNSAT={100*unsat_cnt/n:.2f}%"
+            f"[NegBench MSR-VTT Retrieval (R-Neg) | N={n}] "
+            f"R-Neg@1={100*r1/n:.2f}% | R-Neg@5={100*r5/n:.2f}% | R-Neg@10={100*r10/n:.2f}% | UNSAT={100*unsat_cnt/n:.2f}%"
         )
+
+        # Standard affirmative retrieval (R-Std@1/5/10) on the same indexed videos
+        std_csv_path = args.std_csv if args.std_csv is not None else (args.csv.parent / "msr_vtt_retrieval.csv")
+        if std_csv_path.exists() and std_csv_path.resolve() != args.csv.resolve():
+            from method.config import ParsedQuery
+            from method.scoring_pipeline import stage1_rank_frames
+
+            df_std = pd.read_csv(std_csv_path).head(args.max_videos)
+            cls_all = [f.cls_feats for f in all_frames]
+            cache_key = (id(all_frames), len(all_frames))
+            prepacked = pipeline._cls_pack_cache.get(cache_key)
+            vid_to_indices: Dict[str, List[int]] = {}
+            for idx_f, f_item in enumerate(all_frames):
+                vid_to_indices.setdefault(f_item.video_id, []).append(idx_f)
+
+            std_r1 = std_r5 = std_r10 = 0
+            for _, row_s in tqdm(df_std.iterrows(), total=len(df_std), desc="Evaluating R-Std"):
+                gt_vid_s = resolve_video_path(row_s[path_col], args.video_dir).stem
+                q_std = parse_caption_field(row_s["captions"])
+                parsed_std = ParsedQuery(raw_query=q_std, A=q_std, constraints=[])
+                e_a_s = extractor.encode_text([q_std])[0]
+                s_a_s, _, _ = stage1_rank_frames(
+                    cls_all, None, parsed_std, e_a_s, [], cfg, prepacked_cls=prepacked
+                )
+                vid_scores = []
+                for v_id, idxs_v in vid_to_indices.items():
+                    a_vals = s_a_s[idxs_v]
+                    k_top = min(len(a_vals), max(2, len(a_vals) // 3))
+                    top_k_mean = float(np.mean(np.sort(a_vals)[-k_top:]))
+                    vid_scores.append((v_id, 0.5 * float(np.mean(a_vals)) + 0.5 * top_k_mean))
+                vid_scores.sort(key=lambda x: x[1], reverse=True)
+                ranked_std = [v for v, _ in vid_scores[:10]]
+                if gt_vid_s in ranked_std[:1]:
+                    std_r1 += 1
+                if gt_vid_s in ranked_std[:5]:
+                    std_r5 += 1
+                if gt_vid_s in ranked_std[:10]:
+                    std_r10 += 1
+            n_s = len(df_std)
+            print(
+                f"[NegBench MSR-VTT Retrieval (R-Std) | N={n_s}] "
+                f"R-Std@1={100*std_r1/n_s:.2f}% | R-Std@5={100*std_r5/n_s:.2f}% | R-Std@10={100*std_r10/n_s:.2f}%"
+            )
 
         # Counterfactual Negation Sanity Check on real GT videos (A="" clean negative_concept vs violated positive_concept1)
         if "positive_concept1" in df.columns and "negative_concept" in df.columns:
