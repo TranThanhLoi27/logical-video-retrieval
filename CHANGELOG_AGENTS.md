@@ -34,3 +34,23 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [x] `docs/CITATIONS_REGISTRY.md`
   - [x] `KAGGLE_WORKFLOW.md`
 - **Next Step:** Run local verification checks, push to `origin/main`, upload `thangtran07/mace-vr-method-code`, push Kaggle Pass 1 (`preprocess`), verify startup/status, and run `--pull-cache` once complete.
+
+## Entry #2 — 2026-12-22 | `[BUGFIX]` `[INFRA-OPS]` `[DOCS-SYNC]`
+- **Objective:** Fix Kaggle Pass-1 failure caused by obsolete `https://github.com/moha23/NegBench.git` URL (404/auth prompt) and add deterministic `code_provenance.json` fingerprinting embedded in `preprocess_summary.json` and `metrics.json` without copying `method/` into `/kaggle/working/`.
+- **Exact File Diffs:**
+  - `method/`: ZERO modifications (`git diff origin/main -- method/` remains empty).
+  - `kaggle_bundle/prepare_bundle.py`: Added `build_code_provenance()` emitting `code_provenance.json` (`staged_utc`, `git_branch`, `git_commit_sha`, `git_dirty`, `dirty_paths`, `method_bundle_sha256`, `method_files_sha256`, `kaggle_code_dataset`), dirty-tree warning on `--upload-dataset`, and bundling of the two verified official NegBench CSVs into `negbench_csvs/` inside the private Kaggle input dataset (while keeping `*.csv` gitignored).
+  - `kaggle_bundle/kernel/run_mace_vr.py`: Replaced dead `moha23/NegBench.git` clone with Priority 1 mounted `/kaggle/input/**` lookup and Priority 2 verified official Google Drive IDs from `m1k2zoo/negbench/datasets.md` (`1yewqsRRY-HPTGTUucYweKeYg-Sg0ebJP` and `1OnT367Pkgh-g1N9wk1RGwjuCF9tFR0eY`); added `load_code_provenance()` + live-hash fallback and embedded `code_provenance` in `preprocess_summary.json` and `metrics.json`.
+  - `AGENTS.md` & `KAGGLE_WORKFLOW.md`: Added Version Reproducibility Rule (commit before `--upload-dataset`; never copy `method/` into outputs).
+- **Verification Results:**
+  - Official NegBench CSVs SHA-256 verified against `RESEARCH_WORKLOG.md`:
+    - `msr_vtt_retrieval_rephrased_llama.csv`: `1,218,773 B`, `1000` rows, `c1e4dae44f21e7ff` (EXACT MATCH)
+    - `msr_vtt_mcq_rephrased_llama.csv`: `222,222 B`, `1000` rows, `5a0aac7f9d661e18` (EXACT MATCH)
+  - `git diff origin/main -- method/`: Empty (`0` lines changed)
+  - `py_compile`, `unittest`, `scripts/audit_repo_consistency.py`, `--dry-run`: Executed prior to commit (see session log).
+- **Sync Status:**
+  - [ ] `README.md` (N/A — no canonical content changes)
+  - [ ] `experiments/EXPERIMENT_LEDGER.md` (N/A — pending Pass-1 completion)
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation changes)
+  - [x] `KAGGLE_WORKFLOW.md`
+- **Next Step:** Commit cleanly so `git_dirty: false`, push (or note remote permission status), upload `thangtran07/mace-vr-method-code`, push Kaggle Pass 1, and monitor status.

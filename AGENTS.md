@@ -93,7 +93,15 @@ Every agent session that edits the repository MUST append an English entry to [`
 
 ---
 
-## 7. Automated Consistency Gate
+## 7. Version Reproducibility Rule (No `method/` Copies in Outputs)
+
+1. **Never** copy `method/` into `/kaggle/working/`, `mace_cache/`, or result archives.
+2. Always **commit all tracked changes before uploading** a Kaggle code dataset (`--upload-dataset`) so `code_provenance.json` records `git_dirty: false`, the exact 40-char `git_commit_sha`, and the deterministic `method_bundle_sha256`.
+3. Every `preprocess_summary.json` and `metrics.json` MUST embed the `code_provenance` block so any historical run or cache can be reproduced deterministically via `git checkout <git_commit_sha>`.
+
+---
+
+## 8. Automated Consistency Gate
 
 Before closing any session, run:
 ```powershell

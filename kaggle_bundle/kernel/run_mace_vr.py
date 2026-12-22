@@ -34,7 +34,11 @@ CODE_TMP = Path("/tmp/mace_code")
 RAW_TMP = Path("/tmp/mace_raw")
 INPUT_ROOT = Path("/kaggle/input")
 
-NEGBENCH_REPO_URL = "https://github.com/moha23/NegBench.git"
+# Official NegBench Google Drive file IDs verified from https://github.com/m1k2zoo/negbench/blob/main/datasets.md
+NEGBENCH_DRIVE_IDS = {
+    "msr_vtt_retrieval_rephrased_llama.csv": "1yewqsRRY-HPTGTUucYweKeYg-Sg0ebJP",
+    "msr_vtt_mcq_rephrased_llama.csv": "1OnT367Pkgh-g1N9wk1RGwjuCF9tFR0eY",
+}
 MSRVTT_URL = "https://huggingface.co/datasets/friedrichor/MSR-VTT/resolve/main/MSRVTT_Videos.zip"
 RET_CSV_NAME = "msr_vtt_retrieval_rephrased_llama.csv"
 MCQ_CSV_NAME = "msr_vtt_mcq_rephrased_llama.csv"
@@ -164,24 +168,85 @@ def run_preflight_unit_tests(env: Dict[str, str]) -> float:
     return elapsed
 
 
+def compute_live_method_provenance(method_dir: Path) -> Dict[str, Any]:
+    """Compute live method_bundle_sha256 from /tmp/mace_code/method/ as fallback provenance."""
+    method_files_sha256: Dict[str, str] = {}
+    for p in sorted(method_dir.rglob("*.py")):
+        if "__pycache__" in p.parts:
+            continue
+        rel = f"method/{p.relative_to(method_dir).as_posix()}"
+        method_files_sha256[rel] = sha256_file(p)
+    bundle_hasher = hashlib.sha256()
+    for rel_key in sorted(method_files_sha256):
+        bundle_hasher.update(f"{rel_key}:{method_files_sha256[rel_key]}\n".encode("utf-8"))
+    return {
+        "staged_utc": datetime.now(timezone.utc).isoformat(),
+        "git_branch": "unknown",
+        "git_commit_sha": "unknown",
+        "git_dirty": None,
+        "dirty_paths": [],
+        "method_bundle_sha256": bundle_hasher.hexdigest(),
+        "method_files_sha256": method_files_sha256,
+        "kaggle_code_dataset": "thangtran07/mace-vr-method-code",
+    }
+
+
+def load_code_provenance(method_dir: Path) -> Dict[str, Any]:
+    """Load code_provenance.json from mounted Kaggle code dataset, falling back to live hashing."""
+    prov_hit = find_first("code_provenance.json", [INPUT_ROOT])
+    if prov_hit is not None:
+        try:
+            prov = json.loads(prov_hit.read_text(encoding="utf-8"))
+            print(
+                f"Loaded code_provenance.json from {prov_hit} "
+                f"(commit={str(prov.get('git_commit_sha', 'unknown'))[:12]}, "
+                f"dirty={prov.get('git_dirty')}, "
+                f"bundle_sha256={str(prov.get('method_bundle_sha256', ''))[:12]}...)",
+                flush=True,
+            )
+            return prov
+        except Exception as exc:
+            print(f"Warning: failed to read {prov_hit}: {exc}; computing live hash.", flush=True)
+    return compute_live_method_provenance(method_dir)
+
+
 def ensure_negbench_csvs(search_roots: List[Path]) -> Tuple[Path, Path, str]:
+    # Priority 1: mounted dataset / cache (e.g., /kaggle/input/mace-vr-method-code/negbench_csvs/)
     ret_hit = find_first(RET_CSV_NAME, search_roots)
     mcq_hit = find_first(MCQ_CSV_NAME, search_roots)
     if ret_hit is not None and mcq_hit is not None:
-        print(f"Reusing mounted NegBench CSVs: {ret_hit.parent}", flush=True)
+        print(f"Reusing mounted NegBench CSVs: ret={ret_hit}, mcq={mcq_hit}", flush=True)
         return ret_hit, mcq_hit, "mounted_input"
 
+    # Priority 2: verified official Google Drive file IDs from m1k2zoo/negbench/datasets.md
     RAW_TMP.mkdir(parents=True, exist_ok=True)
-    neg_dir = RAW_TMP / "negbench"
-    if not neg_dir.exists():
-        print(f"Shallow-cloning {NEGBENCH_REPO_URL} into {neg_dir}...", flush=True)
-        subprocess.run(["git", "clone", "--depth", "1", NEGBENCH_REPO_URL, str(neg_dir)], check=True)
+    neg_dir = RAW_TMP / "negbench_csvs"
+    neg_dir.mkdir(parents=True, exist_ok=True)
+    tried_urls: List[str] = []
+    try:
+        if importlib.util.find_spec("gdown") is None:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "gdown"], check=True)
+        import gdown
+
+        for name, fid in NEGBENCH_DRIVE_IDS.items():
+            dst = neg_dir / name
+            if not dst.exists():
+                url = f"https://drive.google.com/uc?id={fid}"
+                tried_urls.append(url)
+                print(f"Downloading {name} from official NegBench Drive ({fid})...", flush=True)
+                gdown.download(id=fid, output=str(dst), quiet=True)
+    except Exception as exc:
+        print(f"Official Drive fallback failed: {exc}", flush=True)
+
     ret_hit = find_first(RET_CSV_NAME, [neg_dir])
     mcq_hit = find_first(MCQ_CSV_NAME, [neg_dir])
     if ret_hit is None or mcq_hit is None:
-        raise FileNotFoundError(f"Could not find NegBench CSVs in {neg_dir}")
-    print(f"Located NegBench CSVs: ret={ret_hit}, mcq={mcq_hit}", flush=True)
-    return ret_hit, mcq_hit, "github_clone"
+        raise FileNotFoundError(
+            f"Could not acquire NegBench CSVs. Searched roots={[str(r) for r in search_roots + [neg_dir]]}, "
+            f"tried_urls={tried_urls}"
+        )
+    print(f"Acquired NegBench CSVs from official Drive: ret={ret_hit}, mcq={mcq_hit}", flush=True)
+    return ret_hit, mcq_hit, "official_negbench_gdrive"
 
 
 def download_with_retry(url: str, dst: Path, max_attempts: int = 3) -> None:
@@ -296,7 +361,7 @@ def refbank_stats(refbank_path: Path, test_csv_path: Path) -> Dict[str, Any]:
 
 
 def verify_working_dir_clean() -> None:
-    allowed = {"mace_cache", "preprocess_done.txt", "results.txt"}
+    allowed = {"mace_cache", "preprocess_done.txt", "results.txt", "metrics.json"}
     entries = {p.name for p in WORK.iterdir()} if WORK.exists() else set()
     unexpected = sorted(entries - allowed)
     if (WORK / "method").exists():
@@ -314,6 +379,7 @@ def run_preprocess(
     num_ref_clips: int,
     timings: Dict[str, float],
     peak_vram_gb: Optional[float],
+    code_provenance: Dict[str, Any],
 ) -> Tuple[Path, Path, Path, Path, Path]:
     CACHE_OUT.mkdir(parents=True, exist_ok=True)
     CSV_OUT.mkdir(parents=True, exist_ok=True)
@@ -397,10 +463,11 @@ def run_preprocess(
     summary = {
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "mode": mode,
+        "code_provenance": code_provenance,
         "dataset_version_source": {
             "negbench_csvs": csv_source,
             "msrvtt_videos": video_source,
-            "code_dataset": "thangtran07/mace-vr-method-code",
+            "code_dataset": code_provenance.get("kaggle_code_dataset", "thangtran07/mace-vr-method-code"),
         },
         "artifacts": artifacts,
         "query_parse_stats": parse_cache_stats(parsed_cache_path),
@@ -431,6 +498,7 @@ def main() -> None:
     print(f"=== MACE-VR Kaggle Runner | mode={args.mode} | num_ref_clips={args.num_ref_clips} ===", flush=True)
 
     method_dir, env = setup_method_package()
+    code_provenance = load_code_provenance(method_dir)
     install_missing_dependencies(method_dir)
     ensure_nltk_resources()
     timings["unit_tests_sec"] = run_preflight_unit_tests(env)
@@ -449,10 +517,12 @@ def main() -> None:
         num_ref_clips=args.num_ref_clips,
         timings=timings,
         peak_vram_gb=peak_vram_gb,
+        code_provenance=code_provenance,
     )
 
     if args.mode in ("eval", "full"):
         results_file = WORK / "results.txt"
+        eval_metrics: Dict[str, Any] = {}
         with open(results_file, "w", encoding="utf-8") as log_f:
             for task, csv_p in [("retrieval", ret_csv), ("mcq", mcq_csv)]:
                 t_eval = time.time()
@@ -477,9 +547,20 @@ def main() -> None:
                 if p.stderr:
                     print(p.stderr, file=sys.stderr, flush=True)
                 log_f.write(f"=== {task.upper()} ({csv_p.name}) ===\n{p.stdout}\n")
+                eval_metrics[task] = p.stdout.strip()
                 if p.returncode != 0:
                     log_f.write(f"STDERR:\n{p.stderr}\n")
                     raise RuntimeError(f"Evaluation failed for task={task} (rc={p.returncode})")
+
+        metrics_payload = {
+            "created_utc": datetime.now(timezone.utc).isoformat(),
+            "mode": args.mode,
+            "code_provenance": code_provenance,
+            "timings_sec": timings,
+            "peak_vram_gb": peak_vram_gb,
+            "raw_stdout": eval_metrics,
+        }
+        (WORK / "metrics.json").write_text(json.dumps(metrics_payload, indent=2), encoding="utf-8")
 
     verify_working_dir_clean()
     done_msg = f"mode={args.mode} finished cleanly in {time.time() - t_start:.1f}s\n"
