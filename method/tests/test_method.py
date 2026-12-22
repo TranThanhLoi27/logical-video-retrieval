@@ -309,6 +309,135 @@ class TestMACEVRMath(unittest.TestCase):
             self.assertAlmostEqual(b_pa[i], s_pa, places=4)
             self.assertAlmostEqual(b_za[i], s_za, places=4)
 
+    def test_v15_naclip_smoothing_refbank_cache_and_batch_equivalence(self):
+        from method.calibration_bank import CalibrationRefBank, quantize_int8
+        from method.config import NegationConstraint, ParsedQuery
+        from method.pipeline import FrameItem, MACEVRPipeline
+        from method.spatial_grounding import evaluate_raw_1x1_max, evaluate_smoothed_1x1_max
+
+        # 1. NACLIP 3x3 suppresses isolated 1x1 outlier spike vs contiguous 3x3 object
+        target = torch.tensor([0.0, 1.0, 0.0, 0.0])
+        vor = np.ones((1, 14, 14), dtype=bool)
+
+        p_spike = torch.zeros((1, 14, 14, 4), dtype=torch.float32)
+        p_spike[:, :, :, 0] = 1.0
+        p_spike[0, 5, 5, :] = target
+        p_spike[0, 5, 6, :] = target
+        raw_sc, _ = evaluate_raw_1x1_max(p_spike, target, None, vor)
+        naclip_sc, _ = evaluate_smoothed_1x1_max(p_spike, target, None, vor, use_naclip=True)
+        self.assertAlmostEqual(raw_sc, 1.0, places=5)
+        self.assertLess(naclip_sc, 0.55)  # isolated 2-pixel pair strongly damped
+
+        p_block = torch.zeros((1, 14, 14, 4), dtype=torch.float32)
+        p_block[:, :, :, 0] = 1.0
+        p_block[0, 4:7, 4:7, :] = target  # solid 3x3 object: center=1.0, edge=0.8 => 0.90
+        naclip_3x3, _ = evaluate_smoothed_1x1_max(p_block, target, None, vor, use_naclip=True)
+        self.assertAlmostEqual(naclip_3x3, 0.90, places=5)
+
+        p_block4 = torch.zeros((1, 14, 14, 4), dtype=torch.float32)
+        p_block4[:, :, :, 0] = 1.0
+        p_block4[0, 4:8, 4:8, :] = target  # solid 4x4 object: >=2 interior centers => 1.00
+        naclip_4x4, _ = evaluate_smoothed_1x1_max(p_block4, target, None, vor, use_naclip=True)
+        self.assertAlmostEqual(naclip_4x4, 1.0, places=5)
+
+        # 2. Vector-aware cache keys distinguish different residual directions for same concept string
+        d = 64
+        n_ref = 110
+        rng = np.random.RandomState(11)
+        cls_raw = rng.randn(n_ref, 1, d).astype(np.float32) * 0.1
+        cls_raw[:, 0, 1] += rng.uniform(0.0, 0.4, size=n_ref)
+        cls_raw /= np.linalg.norm(cls_raw, axis=-1, keepdims=True)
+        cls_q, cls_s = quantize_int8(cls_raw)
+
+        patch_raw = rng.randn(n_ref, 196, d).astype(np.float32) * 0.1
+        patch_raw[:, :, 1] += 0.3
+        patch_raw /= np.linalg.norm(patch_raw, axis=-1, keepdims=True)
+        p_q, p_s = quantize_int8(patch_raw)
+
+        bank = CalibrationRefBank(
+            captions=[""] * n_ref,
+            patch_q=torch.from_numpy(p_q),
+            patch_scale=torch.from_numpy(p_s),
+            patch_valid_len=torch.full((n_ref,), 196, dtype=torch.int32),
+            cls_q=torch.from_numpy(cls_q),
+            cls_scale=torch.from_numpy(cls_s),
+            cls_valid_len=torch.ones(n_ref, dtype=torch.int32),
+            min_neg_samples=100,
+        )
+        v1 = torch.zeros(d); v1[1] = 1.0
+        v2 = torch.zeros(d); v2[3] = 1.0
+        mu1, _, _ = bank.compute_cls_stats("boxing", v1)
+        mu2, _, _ = bank.compute_cls_stats("boxing", v2)
+        self.assertGreater(abs(mu1 - mu2), 0.1)
+        null1 = bank.compute_patch_frame_max_null("boxing", v1, use_naclip=True)
+        null2 = bank.compute_patch_frame_max_null("boxing", v2, use_naclip=True)
+        self.assertGreater(abs(float(null1.mean()) - float(null2.mean())), 0.1)
+
+        # 3. Strict concept guard & batch-single equivalence across multi-anchor + H_k=[] Fisher dual-scale
+        class MultiDummyExtractor:
+            device = torch.device("cpu")
+            def encode_text(self, texts):
+                out = []
+                for t in texts:
+                    vec = torch.zeros(d)
+                    tl = t.lower()
+                    if "woman" in tl:
+                        vec[2] = 1.0
+                    elif "man" in tl:
+                        vec[4] = 1.0
+                    elif "hat" in tl or "smiling" in tl:
+                        vec[1] = 1.0
+                    else:
+                        vec[0] = 1.0
+                    out.append(vec)
+                return torch.stack(out, dim=0)
+
+        cfg = MACEConfig(device="cpu", use_fp16=False)
+        pipe = MACEVRPipeline(cfg, MultiDummyExtractor(), bank)
+
+        p_conc = ParsedQuery(
+            raw_query="No instrument, crafting",
+            A="crafting",
+            constraints=[NegationConstraint(B_k="instrument", E_lex=["instrument", "tool"])],
+        )
+        _, _, c_vecs_conc = pipe._prepare_query_vectors(p_conc)
+        self.assertEqual(c_vecs_conc[0]["eval_lex"], ["instrument"])
+
+        p_morph = ParsedQuery(
+            raw_query="A bareheaded man",
+            A="a man",
+            constraints=[NegationConstraint(B_k="bareheaded", E_lex=["hat", "cap", "helmet", "hood"], H_k=["man"])],
+        )
+        _, _, c_vecs_morph = pipe._prepare_query_vectors(p_morph)
+        self.assertEqual(len(c_vecs_morph[0]["eval_lex"]), 4)
+
+        f0 = FrameItem(
+            video_id="va", frame_idx=0, timestamp=0.5,
+            cls_feats=F.normalize(torch.tensor([[1.0] + [0.0]*(d-1)]), dim=-1),
+            patch_feats=F.normalize(torch.randn(1, 14, 14, d) * 0.05 + torch.eye(d)[0], dim=-1),
+            vor_mask=vor,
+        )
+        f1 = FrameItem(
+            video_id="vb", frame_idx=0, timestamp=1.0,
+            cls_feats=F.normalize(torch.tensor([[0.6, 0.8] + [0.0]*(d-2)]), dim=-1),
+            patch_feats=F.normalize(torch.zeros(1, 14, 14, d) + torch.eye(d)[1] + 0.5*torch.eye(d)[2], dim=-1),
+            vor_mask=vor,
+        )
+        p_multi_h = ParsedQuery(
+            raw_query="A woman and man talking, no one smiling",
+            A="A woman and man talking",
+            constraints=[NegationConstraint(B_k="smiling", E_lex=["smiling", "laughing"], H_k=["woman", "man"], rel_k="intrinsic_attr")],
+        )
+        for p_test in [p_conc, p_multi_h]:
+            ea, ast_, cvs = pipe._prepare_query_vectors(p_test)
+            bsc, bvt, bpa, bza = pipe.score_frames_stage2_batch([0, 1], [f0, f1], p_test, ea, ast_, cvs, batch_size=2)
+            for idx_f, fr in enumerate([f0, f1]):
+                ssc, svt, spa, sza = pipe.score_single_frame_stage2(fr, p_test, ea, ast_, cvs)
+                self.assertAlmostEqual(bsc[idx_f], ssc, places=4)
+                self.assertAlmostEqual(bvt[idx_f], svt, places=4)
+                self.assertAlmostEqual(bpa[idx_f], spa, places=4)
+                self.assertAlmostEqual(bza[idx_f], sza, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

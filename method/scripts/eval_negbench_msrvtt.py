@@ -188,7 +188,10 @@ def main() -> None:
     parser.add_argument("--parsed-cache", type=Path, default=None)
     parser.add_argument("--stride-sec", type=float, default=1.0)
     parser.add_argument("--use-dhash", action="store_true")
-    parser.add_argument("--dual-scale-cls", action="store_true")
+    parser.add_argument("--no-dual-scale-cls", action="store_true")
+    parser.add_argument("--no-naclip", action="store_true")
+    parser.add_argument("--no-auto-orth", action="store_true")
+    parser.add_argument("--no-strict-concept", action="store_true")
     parser.add_argument("--max-videos", type=int, default=1000)
     parser.add_argument("--device", type=str, default="cuda")
     args = parser.parse_args()
@@ -196,7 +199,10 @@ def main() -> None:
     cfg = MACEConfig(
         device=args.device,
         qwen_gguf_path=args.qwen_gguf,
-        dual_scale_global_cls=args.dual_scale_cls,
+        dual_scale_global_cls=not args.no_dual_scale_cls,
+        naclip_spatial_smooth=not args.no_naclip,
+        auto_context_orthogonal=not args.no_auto_orth,
+        strict_primary_concept=not args.no_strict_concept,
     )
     device = torch.device(cfg.device if torch.cuda.is_available() else "cpu")
 
@@ -310,6 +316,54 @@ def main() -> None:
             f"[NegBench MSR-VTT Retrieval | N={n}] "
             f"R@1={100*r1/n:.2f}% | R@5={100*r5/n:.2f}% | R@10={100*r10/n:.2f}% | UNSAT={100*unsat_cnt/n:.2f}%"
         )
+
+        # Counterfactual Negation Sanity Check on real GT videos (A="" clean negative_concept vs violated positive_concept1)
+        if "positive_concept1" in df.columns and "negative_concept" in df.columns:
+            from method.config import NegationConstraint, ParsedQuery
+            from method.scoring_pipeline import aggregate_video_score
+
+            cf_clean_v, cf_bad_v = [], []
+            cf_dropped = 0
+            cf_n = 0
+            for _, row in df.head(min(200, n)).iterrows():
+                gt_vid = resolve_video_path(row[path_col], args.video_dir).stem
+                pos1 = str(row.get("positive_concept1", "")).strip()
+                neg_c = str(row.get("negative_concept", "")).strip()
+                v_frames = vid_frames_map.get(gt_vid, [])
+                if not pos1 or not neg_c or not v_frames:
+                    continue
+                p_clean = ParsedQuery(
+                    raw_query=f"No {neg_c}",
+                    A="",
+                    constraints=[NegationConstraint(B_k=neg_c, E_lex=[neg_c], rel_k="global", scope_k="static_frame")],
+                )
+                p_viol = ParsedQuery(
+                    raw_query=f"No {pos1}",
+                    A="",
+                    constraints=[NegationConstraint(B_k=pos1, E_lex=[pos1], rel_k="global", scope_k="static_frame")],
+                )
+                idxs_v = list(range(len(v_frames)))
+                ea_c, as_c, cv_c = pipeline._prepare_query_vectors(p_clean)
+                sc_c, vt_c, _, _ = pipeline.score_frames_stage2_batch(idxs_v, v_frames, p_clean, ea_c, as_c, cv_c)
+                ea_b, as_b, cv_b = pipeline._prepare_query_vectors(p_viol)
+                sc_b, vt_b, _, _ = pipeline.score_frames_stage2_batch(idxs_v, v_frames, p_viol, ea_b, as_b, cv_b)
+                if vt_c and vt_b:
+                    sp_c = [s + cfg.lambda_penalty * v for s, v in zip(sc_c, vt_c)]
+                    sp_b = [s + cfg.lambda_penalty * v for s, v in zip(sc_b, vt_b)]
+                    agg_c = aggregate_video_score(sp_c, vt_c, has_positive_a=False, mode="forall", lambda_penalty=cfg.lambda_penalty)
+                    agg_b = aggregate_video_score(sp_b, vt_b, has_positive_a=False, mode="forall", lambda_penalty=cfg.lambda_penalty)
+                    cf_n += 1
+                    if agg_b < agg_c - 1e-4:
+                        cf_dropped += 1
+                    cf_clean_v.append(max(vt_c))
+                    cf_bad_v.append(max(vt_b))
+            if cf_n > 0:
+                print(
+                    f"[Counterfactual Negation Check | N={cf_n}] "
+                    f"Clean max_V={sum(cf_clean_v)/len(cf_clean_v):.4f} | "
+                    f"Violated max_V={sum(cf_bad_v)/len(cf_bad_v):.4f} | "
+                    f"ScoreDropRate={100*cf_dropped/cf_n:.2f}%"
+                )
     else:
         correct = 0
         by_tmpl: Dict[str, List[int]] = {}

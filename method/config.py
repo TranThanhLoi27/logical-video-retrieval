@@ -80,9 +80,14 @@ class MACEConfig:
     ref_chunk_size: int = 500
     min_neg_samples: int = 100
     top_cls_trim_frac: float = 0.05
-    tau_p: float = 0.020
-    lambda_penalty: float = 0.50
-    dual_scale_global_cls: bool = False
+    tau_p: float = 0.030
+    lambda_penalty: float = 0.40
+    dual_scale_global_cls: bool = True
+    naclip_spatial_smooth: bool = True
+    auto_context_orthogonal: bool = True
+    strict_primary_concept: bool = True
+    temporal_motion_guard: bool = True
+    temporal_static_delta_thresh: float = 0.03
 
     # UNSATISFIABLE & NMS
     unsat_v_thresh: float = 0.15

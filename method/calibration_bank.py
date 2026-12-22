@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 import re
+import zlib
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
+
+from .spatial_grounding import smooth_naclip_grid
+
+
+def _emb_fingerprint(emb: Optional[torch.Tensor]) -> str:
+    """Fast deterministic CRC32 fingerprint over all coordinates of r_b / anchor vectors."""
+    if emb is None:
+        return "none"
+    arr = np.round(emb.detach().float().reshape(-1).cpu().numpy(), 5)
+    return f"{arr.size}:{zlib.crc32(arr.tobytes()):08x}"
 
 
 def quantize_int8(arr: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -92,8 +103,10 @@ class CalibrationRefBank:
         and trimming the top 5% highest-[CLS] outliers to remove uncaptioned positives.
         """
         key = concept.lower().strip()
-        if key in self._neg_idx_cache:
-            return self._neg_idx_cache[key]
+        emb_sig = _emb_fingerprint(text_emb_cls)
+        cache_key = f"{key}::{emb_sig}"
+        if cache_key in self._neg_idx_cache:
+            return self._neg_idx_cache[cache_key]
 
         syns = self._expand_synonyms(key)
         pattern = re.compile(r"\b(?:" + "|".join(re.escape(s) for s in syns) + r")\b", re.I)
@@ -102,8 +115,8 @@ class CalibrationRefBank:
         device = self.cls_q.device
         idx_tensor = torch.tensor(neg_indices, dtype=torch.long, device=device)
 
-        # Trim positive outliers among negative pool; without captions use left-half MAD
-        # so rare concepts keep clean hard negatives while common concepts trim real positives.
+        # Trim positive outliers among negative pool; without captions use a 2.8-sigma
+        # left-half MAD threshold capped at 8% so the clean null tail is not over-truncated.
         has_captions = any(bool(c) for c in self.captions)
         if text_emb_cls is not None and len(idx_tensor) > self.min_neg_samples:
             cls_scores = self._compute_cls_max_for_indices(idx_tensor, text_emb_cls)
@@ -115,14 +128,14 @@ class CalibrationRefBank:
                 left = med - cls_scores[cls_scores <= med]
                 sig_left = 1.4826 * float(left.median().item()) if left.numel() > 0 else 0.02
                 sig_left = max(sig_left, 1e-4)
-                outlier_frac = float((cls_scores > (med + 1.9 * sig_left)).float().mean().item())
-                trim_frac = min(0.30, max(0.04, outlier_frac))
+                outlier_frac = float((cls_scores > (med + 2.8 * sig_left)).float().mean().item())
+                trim_frac = min(0.08, max(0.02, outlier_frac))
             if trim_frac > 0:
                 keep_k = max(self.min_neg_samples, int(n_cur * (1.0 - trim_frac)))
                 _, sorted_pos = torch.sort(cls_scores, descending=False)
                 idx_tensor = idx_tensor[sorted_pos[:keep_k]]
 
-        self._neg_idx_cache[key] = idx_tensor
+        self._neg_idx_cache[cache_key] = idx_tensor
         return idx_tensor
 
     @torch.inference_mode()
@@ -156,7 +169,7 @@ class CalibrationRefBank:
         self, concept: str, text_emb: torch.Tensor, blend_mean_max: bool = False
     ) -> Tuple[float, float, torch.Tensor]:
         """Return (mu, sigma, null_scores) on B_ref^(-concept) for [CLS]."""
-        key = f"{concept.lower().strip()}::{'blend' if blend_mean_max else 'max'}"
+        key = f"{concept.lower().strip()}::{'blend' if blend_mean_max else 'max'}::{_emb_fingerprint(text_emb)}"
         if key in self._cls_stats_cache:
             return self._cls_stats_cache[key]
         neg_idx = self.get_negative_indices(concept, text_emb)
@@ -172,7 +185,7 @@ class CalibrationRefBank:
         self, anchor_concept: str, text_emb: torch.Tensor, mad_eps: float = 1e-4
     ) -> Tuple[float, float]:
         """Compute per-patch (median, MAD) on B_ref^(-anchor) in chunks of 500 frames."""
-        key = anchor_concept.lower().strip()
+        key = f"{anchor_concept.lower().strip()}::{_emb_fingerprint(text_emb)}"
         if key in self._anchor_stats_cache:
             return self._anchor_stats_cache[key]
         neg_idx = self.get_negative_indices(anchor_concept, text_emb)
@@ -198,10 +211,13 @@ class CalibrationRefBank:
 
     @torch.inference_mode()
     def compute_patch_frame_max_null(
-        self, concept: str, text_emb: torch.Tensor
+        self, concept: str, text_emb: torch.Tensor, use_naclip: bool = True
     ) -> torch.Tensor:
-        """Compute frame-level spatial-support (0.5*top1 + 0.5*top2) 1x1 cosine scores on B_ref^(-concept)."""
-        key = concept.lower().strip()
+        """
+        Compute frame-level spatial-support (0.5*top1 + 0.5*top2) cosine scores on B_ref^(-concept),
+        matching Stage 2 NACLIP 3x3 smoothing when patch_valid_len aligns with 14x14 tiles.
+        """
+        key = f"{concept.lower().strip()}::naclip={int(bool(use_naclip))}::{_emb_fingerprint(text_emb)}"
         if key in self._frame_max_null_cache:
             return self._frame_max_null_cache[key]
         neg_idx = self.get_negative_indices(concept, text_emb)
@@ -215,7 +231,15 @@ class CalibrationRefBank:
             sims = torch.matmul(p_deq, t_vec)  # (B, P)
             p_lens = self.patch_valid_len[batch_idx].unsqueeze(1)
             p_range = torch.arange(sims.shape[1], device=sims.device).unsqueeze(0)
-            sims = sims.masked_fill(p_range >= p_lens, -1e4)
+            valid_1d = p_range < p_lens
+            if use_naclip and sims.shape[1] >= 196 and (sims.shape[1] % 196 == 0):
+                n_tiles = sims.shape[1] // 196
+                sims = smooth_naclip_grid(
+                    sims.reshape(sims.shape[0], n_tiles, 14, 14),
+                    valid_1d.reshape(sims.shape[0], n_tiles, 14, 14),
+                ).reshape(sims.shape[0], sims.shape[1])
+            else:
+                sims = sims.masked_fill(~valid_1d, -1e4)
             if sims.shape[1] >= 2:
                 top2 = torch.topk(sims, k=2, dim=1).values
                 has_two = p_lens.squeeze(1) >= 2

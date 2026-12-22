@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
@@ -14,7 +15,7 @@ from PIL import Image
 from .calibration_bank import CalibrationRefBank, dequantize_int8, quantize_int8_torch
 from .clearclip_extractor import ClearCLIPExtractor
 from .config import MACEConfig, ParsedQuery
-from .method1_decomposer import QueryDecomposer
+from .method1_decomposer import MORPHOLOGICAL_LEX_EXPANSION, QueryDecomposer
 from .scoring_pipeline import (
     aggregate_video_score,
     check_unsatisfiable,
@@ -25,7 +26,12 @@ from .scoring_pipeline import (
     stage1_rank_frames,
     temporal_nms,
 )
-from .spatial_grounding import compute_anchor_voronoi_mask, dilate_4_neighbor_soft, evaluate_raw_1x1_max
+from .spatial_grounding import (
+    compute_anchor_voronoi_mask,
+    dilate_4_neighbor_soft,
+    evaluate_smoothed_1x1_max,
+    smooth_naclip_grid,
+)
 from .tiling_voronoi import compute_voronoi_mask, extract_tiles
 
 
@@ -96,43 +102,71 @@ class MACEVRPipeline:
 
         constraint_vecs: List[Dict[str, object]] = []
         for c in parsed.constraints:
-            e_lex_embs = self.extractor.encode_text(c.E_lex)
-            c_keep_embs = list(self.extractor.encode_text(c.C_keep)) if c.C_keep else []
-            r_vecs = [compute_protected_residual(e_b, c_keep_embs, self.cfg.residual_norm_min) for e_b in e_lex_embs]
+            b_low = c.B_k.lower().strip()
+            if (not self.cfg.strict_primary_concept) or (b_low in MORPHOLOGICAL_LEX_EXPANSION) or b_low.startswith("un"):
+                eval_lex = list(c.E_lex)
+            else:
+                eval_lex = [c.B_k]
+
+            e_lex_embs = self.extractor.encode_text(eval_lex)
+            base_c_keep = list(self.extractor.encode_text(c.C_keep)) if c.C_keep else []
+            r_vecs = []
+            for e_b in e_lex_embs:
+                c_keep_for_b = list(base_c_keep)
+                if self.cfg.auto_context_orthogonal and e_A is not None:
+                    cos_ba = float(
+                        torch.dot(
+                            F.normalize(e_b.float().view(-1), dim=0),
+                            F.normalize(e_A.float().view(-1), dim=0),
+                        ).item()
+                    )
+                    if cos_ba < 0.90:
+                        c_keep_for_b.append(e_A)
+                r_vecs.append(compute_protected_residual(e_b, c_keep_for_b, self.cfg.residual_norm_min))
 
             cls_stats_list = []
             cls_null_list = []
             frame_max_nulls = []
-            for r_b, b_str in zip(r_vecs, c.E_lex):
+            for r_b, b_str in zip(r_vecs, eval_lex):
                 mu_c, sig_c, null_c = self.ref_bank.compute_cls_stats(b_str, r_b)
                 cls_stats_list.append((mu_c, sig_c))
                 cls_null_list.append(null_c)
-                frame_max_nulls.append(self.ref_bank.compute_patch_frame_max_null(b_str, r_b))
+                frame_max_nulls.append(
+                    self.ref_bank.compute_patch_frame_max_null(
+                        b_str, r_b, use_naclip=self.cfg.naclip_spatial_smooth
+                    )
+                )
 
-            h_emb = None
-            h_cls_stats = None
-            h_cls_null = None
-            h_patch_stats = None
-            if c.H_k:
-                h_str = c.H_k[0]
-                h_emb = self.extractor.encode_text([h_str])[0]
-                h_mu, h_sig, h_null = self.ref_bank.compute_cls_stats(h_str, h_emb)
-                h_cls_stats = (h_mu, h_sig)
-                h_cls_null = h_null
-                h_patch_stats = self.ref_bank.compute_patch_anchor_stats(h_str, h_emb, self.cfg.mad_eps)
+            h_entries: List[Dict[str, object]] = []
+            for h_str in c.H_k[:2]:
+                h_e = self.extractor.encode_text([h_str])[0]
+                h_mu, h_sig, h_null = self.ref_bank.compute_cls_stats(h_str, h_e)
+                h_p_stats = self.ref_bank.compute_patch_anchor_stats(h_str, h_e, self.cfg.mad_eps)
+                h_entries.append({
+                    "emb": h_e,
+                    "cls_stats": (h_mu, h_sig),
+                    "cls_null": h_null,
+                    "cls_null_sorted": self._get_sorted_null(h_null),
+                    "patch_stats": h_p_stats,
+                })
+            h_emb = h_entries[0]["emb"] if h_entries else None
+            h_cls_stats = h_entries[0]["cls_stats"] if h_entries else None
+            h_cls_null = h_entries[0]["cls_null"] if h_entries else None
+            h_patch_stats = h_entries[0]["patch_stats"] if h_entries else None
 
             lb_vecs = []
             lb_stats = []
             lb_nulls = []
             if self.lb_text_encoder is not None and c.scope_k != "static_frame":
-                lb_embs = self.lb_text_encoder.encode_text(c.E_lex)
-                for b_str, lb_e in zip(c.E_lex, lb_embs):
+                lb_embs = self.lb_text_encoder.encode_text(eval_lex)
+                for b_str, lb_e in zip(eval_lex, lb_embs):
                     mu_lb, sig_lb, null_lb = self.ref_bank.compute_lb_stats(b_str, lb_e)
                     lb_vecs.append(lb_e)
                     lb_stats.append((mu_lb, sig_lb))
                     lb_nulls.append(null_lb)
 
             constraint_vecs.append({
+                "eval_lex": eval_lex,
                 "e_lex_embs": e_lex_embs,
                 "r_vecs": r_vecs,
                 "cls_stats": cls_stats_list,
@@ -140,10 +174,11 @@ class MACEVRPipeline:
                 "cls_nulls_sorted": [self._get_sorted_null(n) for n in cls_null_list],
                 "frame_max_nulls": frame_max_nulls,
                 "frame_max_nulls_sorted": [self._get_sorted_null(n) for n in frame_max_nulls],
+                "h_entries": h_entries,
                 "h_emb": h_emb,
                 "h_cls_stats": h_cls_stats,
                 "h_cls_null": h_cls_null,
-                "h_cls_null_sorted": self._get_sorted_null(h_cls_null) if h_cls_null is not None else None,
+                "h_cls_null_sorted": h_entries[0]["cls_null_sorted"] if h_entries else None,
                 "h_patch_stats": h_patch_stats,
                 "lb_vecs": lb_vecs,
                 "lb_stats": lb_stats,
@@ -211,6 +246,7 @@ class MACEVRPipeline:
         e_A: Optional[torch.Tensor],
         a_stats: Optional[Tuple[float, float, torch.Tensor]],
         constraint_vecs: List[Dict[str, object]],
+        motion_scale: float = 0.5,
     ) -> Tuple[float, float, float, float]:
         """
         Run Stage 2 ClearCLIP + Calibration + Noisy-OR on a single frame.
@@ -237,28 +273,34 @@ class MACEVRPipeline:
         min_p_eff_all = 1.0
 
         for c, c_info in zip(parsed.constraints, constraint_vecs):
-            l_k = len(c.E_lex)
+            l_k = len(c_info.get("eval_lex", c.E_lex))
             active_mask = None
             subject_absent = False
             use_cls_fallback = False
 
-            if c.H_k and c_info["h_emb"] is not None:
-                med_h, mad_h = c_info["h_patch_stats"]
-                active_mask = compute_anchor_voronoi_mask(
-                    patch_feats,
-                    c_info["h_emb"],
-                    med_h,
-                    mad_h,
-                    vor_mask,
-                    c.rel_k,
-                    self.cfg,
-                    vor_t=vor_t,
-                )
-                if int(active_mask.sum().item()) == 0:
-                    h_sim_cls = float(
-                        torch.matmul(cls_feats.float(), c_info["h_emb"].float().view(-1)).max().item()
+            h_entries = c_info.get("h_entries") or []
+            if h_entries:
+                for h_ent in h_entries:
+                    med_h, mad_h = h_ent["patch_stats"]
+                    m_cur = compute_anchor_voronoi_mask(
+                        patch_feats,
+                        h_ent["emb"],
+                        med_h,
+                        mad_h,
+                        vor_mask,
+                        c.rel_k,
+                        self.cfg,
+                        vor_t=vor_t,
                     )
-                    p_h_cls = CalibrationRefBank.empirical_p_value(h_sim_cls, c_info["h_cls_null"])
+                    active_mask = m_cur if active_mask is None else (active_mask | m_cur)
+                if int(active_mask.sum().item()) == 0:
+                    p_h_cls = 1.0
+                    for h_ent in h_entries:
+                        h_sim_cls = float(
+                            torch.matmul(cls_feats.float(), h_ent["emb"].float().view(-1)).max().item()
+                        )
+                        p_h_cur = CalibrationRefBank.empirical_p_value(h_sim_cls, h_ent["cls_null"])
+                        p_h_cls = min(p_h_cls, p_h_cur)
                     if p_h_cls < self.cfg.fallback_cls_p_thresh:
                         use_cls_fallback = True
                     else:
@@ -289,10 +331,17 @@ class MACEVRPipeline:
                         n_neg_stat = int(c_info["cls_nulls"][b_idx].numel())
                         p_stat = min(1.0, l_k * p_raw)
                         p_min_stat = l_k / (1.0 + n_neg_stat)
-                    elif self.cfg.dual_scale_global_cls and not c.H_k:
-                        # Dual-Scale Spatial (1x1 ClearCLIP) + Holistic ([CLS]) for unanchored global scenes/actions
+                    elif self.cfg.dual_scale_global_cls and not h_entries:
+                        # Fisher Dual-Scale Agreement (NACLIP-smoothed Spatial Patch * [CLS]) for unanchored global scenes
                         r_b = c_info["r_vecs"][b_idx]
-                        s_star, _ = evaluate_raw_1x1_max(patch_feats, r_b, active_mask, vor_mask, vor_t=vor_t)
+                        s_star, _ = evaluate_smoothed_1x1_max(
+                            patch_feats,
+                            r_b,
+                            active_mask,
+                            vor_mask,
+                            vor_t=vor_t,
+                            use_naclip=self.cfg.naclip_spatial_smooth,
+                        )
                         p_patch = (
                             1.0
                             if s_star is None
@@ -301,12 +350,18 @@ class MACEVRPipeline:
                         s_cls = float(torch.matmul(cls_feats.float(), r_b).max().item())
                         p_cls = CalibrationRefBank.empirical_p_value(s_cls, c_info["cls_nulls"][b_idx])
                         n_neg_cls = int(c_info["cls_nulls"][b_idx].numel())
-                        n_neg_min = min(n_neg_stat, n_neg_cls)
-                        p_stat = min(1.0, 2.0 * l_k * min(p_patch, p_cls))
-                        p_min_stat = min(1.0, (2.0 * l_k) / (1.0 + n_neg_min))
+                        p_stat = min(1.0, l_k * math.sqrt(max(1e-12, p_patch * p_cls)))
+                        p_min_stat = min(1.0, l_k / math.sqrt((1.0 + n_neg_stat) * (1.0 + n_neg_cls)))
                     else:
                         r_b = c_info["r_vecs"][b_idx]
-                        s_star, _ = evaluate_raw_1x1_max(patch_feats, r_b, active_mask, vor_mask, vor_t=vor_t)
+                        s_star, _ = evaluate_smoothed_1x1_max(
+                            patch_feats,
+                            r_b,
+                            active_mask,
+                            vor_mask,
+                            vor_t=vor_t,
+                            use_naclip=self.cfg.naclip_spatial_smooth,
+                        )
                         if s_star is None:
                             p_raw = 1.0
                         else:
@@ -345,7 +400,7 @@ class MACEVRPipeline:
 
             v_k = compute_constraint_violation(p_eff_list, p_min_list, self.cfg.tau_p)
             if c.scope_k == "micro_temporal" and not has_lb:
-                v_k *= 0.5
+                v_k *= motion_scale
             v_list.append(v_k)
 
         if parsed.A:
@@ -369,6 +424,7 @@ class MACEVRPipeline:
         a_stats: Optional[Tuple[float, float, torch.Tensor]],
         constraint_vecs: List[Dict[str, object]],
         batch_size: int = 128,
+        motion_scale_per_frame: Optional[List[float]] = None,
     ) -> Tuple[List[float], List[float], List[float], List[float]]:
         """
         Vectorized batched Stage 2 ClearCLIP + Calibration + Noisy-OR across selected frames.
@@ -472,33 +528,40 @@ class MACEVRPipeline:
             )
 
             for c, c_info in zip(parsed.constraints, constraint_vecs):
-                l_k = len(c.E_lex)
+                l_k = len(c_info.get("eval_lex", c.E_lex))
                 active_mask: Optional[torch.Tensor] = None
                 subject_absent = torch.zeros((bsz,), dtype=torch.bool, device=dev)
                 use_cls_fb = torch.zeros((bsz,), dtype=torch.bool, device=dev)
 
-                if c.H_k and c_info["h_emb"] is not None:
-                    med_h, mad_h = c_info["h_patch_stats"]
-                    h_vec = c_info["h_emb"].to(dev, dtype=torch.float32).view(-1)
-                    m_h = torch.matmul(patch_pad, h_vec)
-                    z_h = (m_h - med_h) / (1.4826 * mad_h + self.cfg.mad_eps)
-                    m_norm = torch.sigmoid(self.cfg.mask_sigmoid_temp * (z_h - self.cfg.mask_z_shift))
-                    if c.rel_k in ("co_object", "garment_attr"):
-                        m_dil = dilate_4_neighbor_soft(
-                            m_norm.reshape(bsz * t_max, gh, gw),
-                            weight=self.cfg.dilation_weight,
-                            steps=self.cfg.dilation_steps,
-                        ).reshape(bsz, t_max, gh, gw)
-                    else:
-                        m_dil = m_norm
-                    active_mask = (m_dil >= self.cfg.mask_threshold) & vor_pad
+                h_entries = c_info.get("h_entries") or []
+                if h_entries:
+                    for h_ent in h_entries:
+                        med_h, mad_h = h_ent["patch_stats"]
+                        h_vec = h_ent["emb"].to(dev, dtype=torch.float32).view(-1)
+                        m_h = torch.matmul(patch_pad, h_vec)
+                        z_h = (m_h - med_h) / (1.4826 * mad_h + self.cfg.mad_eps)
+                        m_norm = torch.sigmoid(self.cfg.mask_sigmoid_temp * (z_h - self.cfg.mask_z_shift))
+                        if c.rel_k in ("co_object", "garment_attr"):
+                            m_dil = dilate_4_neighbor_soft(
+                                m_norm.reshape(bsz * t_max, gh, gw),
+                                weight=self.cfg.dilation_weight,
+                                steps=self.cfg.dilation_steps,
+                            ).reshape(bsz, t_max, gh, gw)
+                        else:
+                            m_dil = m_norm
+                        m_cur = (m_dil >= self.cfg.mask_threshold) & vor_pad
+                        active_mask = m_cur if active_mask is None else (active_mask | m_cur)
                     m_act_h = active_mask.sum(dim=(1, 2, 3))
                     zero_h = m_act_h == 0
                     if zero_h.any():
-                        h_cls = torch.matmul(cls_pad, h_vec).masked_fill(~cls_valid, -1e4).max(dim=1).values
-                        p_h_cls = CalibrationRefBank.empirical_p_values_batch(
-                            h_cls, c_info["h_cls_null_sorted"]
-                        )
+                        p_h_cls = torch.ones((bsz,), dtype=torch.float32, device=dev)
+                        for h_ent in h_entries:
+                            h_vec = h_ent["emb"].to(dev, dtype=torch.float32).view(-1)
+                            h_cls = torch.matmul(cls_pad, h_vec).masked_fill(~cls_valid, -1e4).max(dim=1).values
+                            p_h_cur = CalibrationRefBank.empirical_p_values_batch(
+                                h_cls, h_ent["cls_null_sorted"]
+                            )
+                            p_h_cls = torch.minimum(p_h_cls, p_h_cur)
                         use_cls_fb = zero_h & (p_h_cls < self.cfg.fallback_cls_p_thresh)
                         subject_absent = zero_h & ~use_cls_fb
 
@@ -518,7 +581,12 @@ class MACEVRPipeline:
                     p_min_stat = torch.full((bsz,), p_min_patch, dtype=torch.float32, device=dev)
 
                     if c.scope_k in ("static_frame", "hybrid_AND", "hybrid_OR") or not has_lb:
-                        sims_b = torch.matmul(patch_pad, r_b).reshape(bsz, p_all).masked_fill(~omega_flat, -1e4)
+                        sims_raw = torch.matmul(patch_pad, r_b).reshape(bsz, t_max, gh, gw)
+                        if self.cfg.naclip_spatial_smooth:
+                            sims_sm = smooth_naclip_grid(sims_raw, vor_pad)
+                        else:
+                            sims_sm = sims_raw
+                        sims_b = sims_sm.reshape(bsz, p_all).masked_fill(~omega_flat, -1e4)
                         if p_all >= 2:
                             top2 = torch.topk(sims_b, k=2, dim=1).values
                             s_star = torch.where(m_act >= 2, 0.5 * top2[:, 0] + 0.5 * top2[:, 1], top2[:, 0])
@@ -530,7 +598,7 @@ class MACEVRPipeline:
                         p_patch_raw = torch.where(m_act > 0, p_patch_raw, torch.ones_like(p_patch_raw))
                         p_patch_scaled = (l_k * p_patch_raw).clamp(max=1.0)
 
-                        if use_cls_fb.any() or (self.cfg.dual_scale_global_cls and not c.H_k):
+                        if use_cls_fb.any() or (self.cfg.dual_scale_global_cls and not h_entries):
                             s_cls_b = torch.matmul(cls_pad, r_b).masked_fill(~cls_valid, -1e4).max(dim=1).values
                             p_cls_raw = CalibrationRefBank.empirical_p_values_batch(
                                 s_cls_b, c_info["cls_nulls_sorted"][b_idx]
@@ -539,10 +607,10 @@ class MACEVRPipeline:
                         else:
                             p_cls_scaled = torch.ones((bsz,), dtype=torch.float32, device=dev)
 
-                        if self.cfg.dual_scale_global_cls and not c.H_k:
-                            p_dual = (2.0 * l_k * torch.minimum(p_patch_raw, p_cls_raw)).clamp(max=1.0)
+                        if self.cfg.dual_scale_global_cls and not h_entries:
+                            p_dual = (l_k * torch.sqrt((p_patch_raw * p_cls_raw).clamp(min=1e-12))).clamp(max=1.0)
                             p_stat = torch.where(use_cls_fb, p_cls_scaled, p_dual)
-                            p_min_dual = min(1.0, (2.0 * l_k) / (1.0 + min(n_neg_patch, n_neg_cls)))
+                            p_min_dual = min(1.0, l_k / math.sqrt((1.0 + n_neg_patch) * (1.0 + n_neg_cls)))
                             p_min_stat = torch.where(use_cls_fb, torch.full_like(p_min_stat, p_min_cls), torch.full_like(p_min_stat, p_min_dual))
                         else:
                             p_stat = torch.where(use_cls_fb, p_cls_scaled, p_patch_scaled)
@@ -580,7 +648,13 @@ class MACEVRPipeline:
                     v_k = torch.maximum(v_k, ratio * ratio)
 
                 if c.scope_k == "micro_temporal" and not has_lb:
-                    v_k = 0.5 * v_k
+                    if motion_scale_per_frame is not None:
+                        m_scale_t = torch.tensor(
+                            motion_scale_per_frame[start : start + bsz], dtype=torch.float32, device=dev
+                        )
+                        v_k = v_k * m_scale_t
+                    else:
+                        v_k = 0.5 * v_k
                 v_k = torch.where(subject_absent, torch.zeros_like(v_k), v_k)
                 prod_clean = prod_clean * (1.0 - v_k.clamp(min=0.0, max=1.0))
 
@@ -669,6 +743,7 @@ class MACEVRPipeline:
         # Collect all selected frames across top_vids and run Stage 2 in one vectorized pass
         vid_v_eval: List[Tuple[str, List[int]]] = []
         flat_frame_idxs: List[int] = []
+        motion_scales: Optional[List[float]] = [] if self.cfg.temporal_motion_guard else None
         for vid in top_vids:
             v_eval_idxs = select_v_eval_for_video(
                 vid_to_indices[vid],
@@ -681,9 +756,33 @@ class MACEVRPipeline:
             )
             vid_v_eval.append((vid, v_eval_idxs))
             flat_frame_idxs.extend(v_eval_idxs)
+            if motion_scales is not None:
+                # Temporal Motion Proxy: static images/slideshows have ~0 frame-to-frame change
+                vid_f_idxs = sorted(vid_to_indices[vid], key=lambda idx_f: frames[idx_f].timestamp)
+                m_scale = 0.25
+                if len(vid_f_idxs) >= 2:
+                    f_embs = [
+                        F.normalize(frames[idx_f].cls_feats.float().mean(dim=0), dim=-1)
+                        for idx_f in vid_f_idxs
+                        if frames[idx_f].cls_feats is not None
+                    ]
+                    if len(f_embs) >= 2:
+                        deltas = [
+                            1.0 - float(torch.dot(f_embs[j], f_embs[j - 1]).item())
+                            for j in range(1, len(f_embs))
+                        ]
+                        mean_delta = sum(deltas) / len(deltas)
+                        m_scale = 0.25 if mean_delta < self.cfg.temporal_static_delta_thresh else 0.50
+                motion_scales.extend([m_scale] * len(v_eval_idxs))
 
         sc_all, vt_all, pa_all, za_all = self.score_frames_stage2_batch(
-            flat_frame_idxs, frames, parsed, e_A, a_stats, constraint_vecs
+            flat_frame_idxs,
+            frames,
+            parsed,
+            e_A,
+            a_stats,
+            constraint_vecs,
+            motion_scale_per_frame=motion_scales,
         )
 
         ranked_videos = []

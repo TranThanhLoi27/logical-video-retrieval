@@ -256,7 +256,7 @@ def aggregate_video_score(
     v_total_list: List[float],
     has_positive_a: bool,
     mode: str = "forall",
-    lambda_penalty: float = 0.50,
+    lambda_penalty: float = 0.40,
     s_vid_pos_override: Optional[float] = None,
 ) -> float:
     """

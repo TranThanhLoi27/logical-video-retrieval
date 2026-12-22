@@ -60,6 +60,34 @@ def compute_anchor_voronoi_mask(
     return (m_dilated >= cfg.mask_threshold) & vor_tensor
 
 
+def smooth_naclip_grid(
+    score_map: torch.Tensor,
+    valid_mask: torch.Tensor,
+) -> torch.Tensor:
+    """
+    NACLIP-inspired masked 3x3 Gaussian spatial-neighbour smoothing over (..., H, W).
+    Suppresses isolated 1x1 patch outliers / register spikes while preserving contiguous objects.
+    """
+    orig_shape = score_map.shape
+    gh, gw = int(orig_shape[-2]), int(orig_shape[-1])
+    kernel = torch.tensor(
+        [
+            [0.05, 0.10, 0.05],
+            [0.10, 0.40, 0.10],
+            [0.05, 0.10, 0.05],
+        ],
+        dtype=torch.float32,
+        device=score_map.device,
+    ).view(1, 1, 3, 3)
+
+    valid_b = valid_mask.bool()
+    clean = torch.where(valid_b, score_map.float(), torch.zeros_like(score_map, dtype=torch.float32))
+    num = F.conv2d(clean.reshape(-1, 1, gh, gw), kernel, padding=1)
+    den = F.conv2d(valid_b.float().reshape(-1, 1, gh, gw), kernel, padding=1).clamp(min=1e-6)
+    smoothed = (num / den).reshape(orig_shape)
+    return torch.where(valid_b, smoothed, torch.full_like(smoothed, -1e4))
+
+
 def evaluate_raw_1x1_max(
     patch_feats: torch.Tensor,        # (N_tile, H, W, D)
     target_emb: torch.Tensor,         # (D,)
@@ -71,6 +99,23 @@ def evaluate_raw_1x1_max(
     Evaluate spatial-support 1x1 cosine score (0.5*top1 + 0.5*top2, fallback top1 if m_act == 1)
     inside Omega_{H_k}^{vor}. Returns (score, m_act). If Omega is empty, returns (None, 0).
     """
+    return evaluate_smoothed_1x1_max(
+        patch_feats, target_emb, active_mask, voronoi_mask, vor_t=vor_t, use_naclip=False
+    )
+
+
+def evaluate_smoothed_1x1_max(
+    patch_feats: torch.Tensor,        # (N_tile, H, W, D)
+    target_emb: torch.Tensor,         # (D,)
+    active_mask: Optional[torch.Tensor],  # (N_tile, H, W) bool, or None for full Voronoi
+    voronoi_mask: np.ndarray,         # (N_tile, H, W) bool
+    vor_t: Optional[torch.Tensor] = None,
+    use_naclip: bool = True,
+) -> Tuple[Optional[float], int]:
+    """
+    Evaluate spatial-support cosine score (0.5*top1 + 0.5*top2) inside Omega_{H_k}^{vor},
+    with optional NACLIP 3x3 Voronoi-masked Gaussian neighbour smoothing.
+    """
     vor_tensor = vor_t if vor_t is not None else torch.from_numpy(voronoi_mask).to(patch_feats.device)
     omega = vor_tensor if active_mask is None else (active_mask & vor_tensor)
     m_act = int(omega.sum().item())
@@ -78,6 +123,8 @@ def evaluate_raw_1x1_max(
         return None, 0
 
     sims = torch.matmul(patch_feats.float(), target_emb.float().view(-1))  # (N_tile, H, W)
+    if use_naclip:
+        sims = smooth_naclip_grid(sims, vor_tensor)
     vals = sims[omega]
     if m_act >= 2:
         top2 = torch.topk(vals, k=2).values
