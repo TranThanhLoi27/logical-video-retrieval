@@ -1,0 +1,14 @@
+{
+  "id": "tthanhloi2007/mace-vr-b32-4f",
+  "title": "mace-vr-b32-4f",
+  "code_file": "run_mace_b32_4f.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": ["tthanhloi2007/mace-vr-code-and-csvs"],
+  "competition_sources": [],
+  "kernel_sources": []
+}

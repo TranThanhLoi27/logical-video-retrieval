@@ -93,11 +93,12 @@ class ClearCLIPExtractor:
         cls_feats = F.normalize(cls_raw.float(), dim=-1).to(self.dtype)
 
         x_in = captured[0]
-        # Normalize to (B, 197, C) regardless of Transformer.batch_first
+        # Normalize to (B, N_tok, C) regardless of Transformer.batch_first (197 for ViT-B/16, 50 for ViT-B/32)
         if x_in.shape[0] != b_size:
             x_in = x_in.permute(1, 0, 2)
-        c_dim = x_in.shape[-1]
-        gh = gw = int(math.isqrt(x_in.shape[1] - 1))
+        n_tok = int(x_in.shape[1])
+        c_dim = int(x_in.shape[-1])
+        gh = gw = int(math.isqrt(n_tok - 1))
 
         # ClearCLIP patch stream: ln_1 -> QQ^T self-attention -> out_proj (W_O) -> ln_post -> W_vis
         # (Drops residual connection and FFN)
@@ -113,21 +114,21 @@ class ClearCLIPExtractor:
             q = F.linear(x_norm, attn.q_proj_weight, attn.in_proj_bias[:c_dim] if attn.in_proj_bias is not None else None)
             v = F.linear(x_norm, attn.v_proj_weight, attn.in_proj_bias[2 * c_dim :] if attn.in_proj_bias is not None else None)
 
-        # Reshape (B, 197, C) -> (B, num_heads, 197, head_dim)
-        q = q.reshape(b_size, 197, num_heads, head_dim).permute(0, 2, 1, 3)
-        v = v.reshape(b_size, 197, num_heads, head_dim).permute(0, 2, 1, 3)
+        # Reshape (B, N_tok, C) -> (B, num_heads, N_tok, head_dim)
+        q = q.reshape(b_size, n_tok, num_heads, head_dim).permute(0, 2, 1, 3)
+        v = v.reshape(b_size, n_tok, num_heads, head_dim).permute(0, 2, 1, 3)
 
         # Symmetric QQ^T attention
         attn_weights = torch.matmul(q, q.transpose(-2, -1)) / math.sqrt(head_dim)
         attn_probs = F.softmax(attn_weights.float(), dim=-1).to(q.dtype)
-        attn_out = torch.matmul(attn_probs, v)  # (B, num_heads, 197, head_dim)
+        attn_out = torch.matmul(attn_probs, v)  # (B, num_heads, N_tok, head_dim)
 
         # Recombine heads and apply out_proj (W_O)
-        attn_out = attn_out.permute(0, 2, 1, 3).reshape(b_size, 197, c_dim)
+        attn_out = attn_out.permute(0, 2, 1, 3).reshape(b_size, n_tok, c_dim)
         attn_out = attn.out_proj(attn_out)
 
         # Drop [CLS], apply ln_post and visual.proj (W_vis)
-        patch_tokens = visual.ln_post(attn_out[:, 1:, :])  # (B, 196, C)
+        patch_tokens = visual.ln_post(attn_out[:, 1:, :])  # (B, gh*gw, C)
         if visual.proj is not None:
             patch_tokens = patch_tokens @ visual.proj
 

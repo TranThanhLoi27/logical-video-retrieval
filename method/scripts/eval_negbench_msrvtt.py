@@ -170,6 +170,7 @@ def load_refbank(path: Path, device: str, cfg: MACEConfig) -> CalibrationRefBank
         chunk_size=cfg.ref_chunk_size,
         top_trim_frac=cfg.top_cls_trim_frac,
         min_neg_samples=cfg.min_neg_samples,
+        patch_grid_size=int(data.get("patch_grid_size", cfg.patch_grid_size)),
     )
 
 
@@ -183,6 +184,7 @@ def main() -> None:
         default=Path("datasets/negbench/data/evaluation data/videos/msr_vtt_retrieval_rephrased_llama.csv"),
     )
     parser.add_argument("--refbank", type=Path, default=Path("datasets/cache/msrvtt_refbank.pt"))
+    parser.add_argument("--clip-model", type=str, default="ViT-B-16")
     parser.add_argument("--qwen-gguf", type=str, default=None)
     parser.add_argument("--hf-model", type=str, default=None)
     parser.add_argument("--parsed-cache", type=Path, default=None)
@@ -197,7 +199,10 @@ def main() -> None:
     parser.add_argument("--device", type=str, default="cuda")
     args = parser.parse_args()
 
+    patch_grid = 7 if "32" in args.clip_model else 14
     cfg = MACEConfig(
+        clip_model_name=args.clip_model,
+        patch_grid_size=patch_grid,
         device=args.device,
         qwen_gguf_path=args.qwen_gguf,
         dual_scale_global_cls=not args.no_dual_scale_cls,

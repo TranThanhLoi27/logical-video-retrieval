@@ -43,6 +43,7 @@ def main() -> None:
         default=Path("datasets/negbench/data/evaluation data/videos/msr_vtt_retrieval_rephrased_llama.csv"),
     )
     parser.add_argument("--out", type=Path, default=Path("datasets/cache/msrvtt_refbank.pt"))
+    parser.add_argument("--clip-model", type=str, default="ViT-B-16")
     parser.add_argument("--num-clips", type=int, default=2000)
     parser.add_argument("--device", type=str, default="cuda")
     args = parser.parse_args()
@@ -55,7 +56,8 @@ def main() -> None:
     train_videos = [p for p in all_videos if p.stem not in test_ids][: args.num_clips]
     print(f"Selected {len(train_videos)} non-test videos for RefBank.")
 
-    cfg = MACEConfig(device=args.device)
+    patch_grid = 7 if "32" in args.clip_model else 14
+    cfg = MACEConfig(clip_model_name=args.clip_model, patch_grid_size=patch_grid, device=args.device)
     extractor = ClearCLIPExtractor(
         model_name=cfg.clip_model_name,
         pretrained=cfg.clip_pretrained,
@@ -68,7 +70,8 @@ def main() -> None:
     captions: List[str] = []
 
     max_tiles = 3
-    max_patches = max_tiles * 196
+    patches_per_tile = cfg.patch_grid_size * cfg.patch_grid_size
+    max_patches = max_tiles * patches_per_tile
     d_clip = 512
 
     for vp in tqdm(train_videos, desc="Indexing RefBank"):
@@ -81,9 +84,9 @@ def main() -> None:
             single_thresh=cfg.aspect_single_threshold,
             min_overlap=cfg.tile_overlap_min,
         )
-        cls_feats, patch_feats = extractor.extract_tiles(tiles)  # (T, D), (T, 14, 14, D)
+        cls_feats, patch_feats = extractor.extract_tiles(tiles)  # (T, D), (T, G, G, D)
         n_t = cls_feats.shape[0]
-        p_flat = patch_feats.reshape(n_t * 196, d_clip).cpu().numpy()
+        p_flat = patch_feats.reshape(n_t * patches_per_tile, d_clip).cpu().numpy()
         c_arr = cls_feats.cpu().numpy()
 
         c_q, c_s = quantize_int8(c_arr)
@@ -96,8 +99,8 @@ def main() -> None:
 
         p_pad_q = np.zeros((max_patches, d_clip), dtype=np.int8)
         p_pad_s = np.zeros((max_patches,), dtype=np.float16)
-        p_pad_q[: n_t * 196] = p_q
-        p_pad_s[: n_t * 196] = p_s
+        p_pad_q[: n_t * patches_per_tile] = p_q
+        p_pad_s[: n_t * patches_per_tile] = p_s
 
         cls_list.append(c_pad_q)
         cls_scale_list.append(c_pad_s)
@@ -105,7 +108,7 @@ def main() -> None:
 
         patch_list.append(p_pad_q)
         patch_scale_list.append(p_pad_s)
-        patch_len_list.append(n_t * 196)
+        patch_len_list.append(n_t * patches_per_tile)
         captions.append("")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -118,6 +121,7 @@ def main() -> None:
             "cls_q": torch.from_numpy(np.stack(cls_list)),
             "cls_scale": torch.from_numpy(np.stack(cls_scale_list)),
             "cls_valid_len": torch.tensor(cls_len_list, dtype=torch.int32),
+            "patch_grid_size": cfg.patch_grid_size,
         },
         args.out,
     )

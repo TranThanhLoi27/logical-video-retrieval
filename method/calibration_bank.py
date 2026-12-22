@@ -65,6 +65,7 @@ class CalibrationRefBank:
         chunk_size: int = 500,
         top_trim_frac: float = 0.05,
         min_neg_samples: int = 100,
+        patch_grid_size: int = 14,
     ) -> None:
         self.captions = [c.lower() for c in captions]
         self.patch_q = patch_q
@@ -78,6 +79,7 @@ class CalibrationRefBank:
         self.chunk_size = chunk_size
         self.top_trim_frac = top_trim_frac
         self.min_neg_samples = min_neg_samples
+        self.patch_grid_size = int(patch_grid_size)
         self._neg_idx_cache: Dict[str, torch.Tensor] = {}
         self._cls_stats_cache: Dict[str, Tuple[float, float, torch.Tensor]] = {}
         self._anchor_stats_cache: Dict[str, Tuple[float, float]] = {}
@@ -232,11 +234,13 @@ class CalibrationRefBank:
             p_lens = self.patch_valid_len[batch_idx].unsqueeze(1)
             p_range = torch.arange(sims.shape[1], device=sims.device).unsqueeze(0)
             valid_1d = p_range < p_lens
-            if use_naclip and sims.shape[1] >= 196 and (sims.shape[1] % 196 == 0):
-                n_tiles = sims.shape[1] // 196
+            p_tile = self.patch_grid_size * self.patch_grid_size
+            if use_naclip and sims.shape[1] >= p_tile and (sims.shape[1] % p_tile == 0):
+                n_tiles = sims.shape[1] // p_tile
+                gs = self.patch_grid_size
                 sims = smooth_naclip_grid(
-                    sims.reshape(sims.shape[0], n_tiles, 14, 14),
-                    valid_1d.reshape(sims.shape[0], n_tiles, 14, 14),
+                    sims.reshape(sims.shape[0], n_tiles, gs, gs),
+                    valid_1d.reshape(sims.shape[0], n_tiles, gs, gs),
                 ).reshape(sims.shape[0], sims.shape[1])
             else:
                 sims = sims.masked_fill(~valid_1d, -1e4)
