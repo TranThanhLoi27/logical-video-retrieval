@@ -64,7 +64,7 @@ class MACEConfig:
     residual_norm_min: float = 0.15
     top_m_frames: int = 200
     top_m_videos: int = 200
-    v_eval_per_video: int = 10
+    v_eval_per_video: int = 12
 
     # Spatial grounding
     mad_eps: float = 1e-4
@@ -80,8 +80,8 @@ class MACEConfig:
     ref_chunk_size: int = 500
     min_neg_samples: int = 100
     top_cls_trim_frac: float = 0.05
-    tau_p: float = 0.035
-    lambda_penalty: float = 0.55
+    tau_p: float = 0.020
+    lambda_penalty: float = 0.50
     dual_scale_global_cls: bool = False
 
     # UNSATISFIABLE & NMS

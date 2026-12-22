@@ -256,14 +256,14 @@ def aggregate_video_score(
     v_total_list: List[float],
     has_positive_a: bool,
     mode: str = "forall",
-    lambda_penalty: float = 0.55,
+    lambda_penalty: float = 0.50,
     s_vid_pos_override: Optional[float] = None,
 ) -> float:
     """
     Aggregate Stage 2 frame scores into Video-Level score:
       - mode='exists': max_t (s_pos(t) - lambda * V_total(t))
       - mode='forall':
-          * if A != empty: pos_agg (or video-level affirmative override) - lambda * (0.5*v_max + 0.5*top2_mean_v)
+          * if A != empty: pos_agg (or video-level affirmative override) - lambda * (0.2*v_max + 0.8*v_second)
           * if A == empty: min_t(s_pos) - lambda * max_t(V_total)
     """
     if not s_pos_list:
@@ -279,8 +279,8 @@ def aggregate_video_score(
             top2 = sorted(s_pos_list, reverse=True)[:2]
             pos_agg = sum(top2) / len(top2)
         if len(v_total_list) >= 2:
-            v_top2 = sorted(v_total_list, reverse=True)[:2]
-            v_agg = 0.5 * v_max + 0.5 * (sum(v_top2) / len(v_top2))
+            v_sorted = sorted(v_total_list, reverse=True)
+            v_agg = 0.2 * v_sorted[0] + 0.8 * v_sorted[1]
         else:
             v_agg = v_max
     else:

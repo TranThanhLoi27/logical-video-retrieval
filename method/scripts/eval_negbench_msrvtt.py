@@ -14,12 +14,12 @@ import torch
 from PIL import Image
 from tqdm import tqdm
 
-from method.calibration_bank import CalibrationRefBank
+from method.calibration_bank import CalibrationRefBank, quantize_int8_torch
 from method.clearclip_extractor import ClearCLIPExtractor
 from method.config import MACEConfig
 from method.method1_decomposer import QueryDecomposer
 from method.pipeline import FrameItem, MACEVRPipeline
-from method.tiling_voronoi import extract_tiles
+from method.tiling_voronoi import compute_voronoi_mask, extract_tiles
 
 
 def resolve_video_path(raw_filepath: str, video_dir: Path) -> Path:
@@ -225,7 +225,7 @@ def main() -> None:
     df = pd.read_csv(args.csv).head(args.max_videos)
     print(f"Loaded {len(df)} rows from {args.csv}")
 
-    # Pre-extract Stage 1 [CLS] for all test videos
+    # Pre-extract Stage 1 [CLS] + int8 quantized Stage 2 ClearCLIP patches in batches per video
     all_frames: List[FrameItem] = []
     vid_frames_map: Dict[str, List[FrameItem]] = {}
     path_col = "filepath" if "filepath" in df.columns else "image_path"
@@ -236,15 +236,41 @@ def main() -> None:
         if vid in vid_frames_map:
             continue
         items = sample_video_frames(vp, vid, stride_sec=args.stride_sec, use_dhash=args.use_dhash)
-        for item in items:
-            tiles, _ = extract_tiles(
-                item.image,
-                tile_size=cfg.tile_input_size,
-                single_thresh=cfg.aspect_single_threshold,
-                min_overlap=cfg.tile_overlap_min,
-            )
-            cls_feats, _ = extractor.extract_tiles(tiles)
-            item.cls_feats = cls_feats.cpu()
+        if items:
+            video_tiles = []
+            tile_slices = []
+            vor_masks = []
+            for item in items:
+                w, h = item.image.size
+                tiles, centers = extract_tiles(
+                    item.image,
+                    tile_size=cfg.tile_input_size,
+                    single_thresh=cfg.aspect_single_threshold,
+                    min_overlap=cfg.tile_overlap_min,
+                )
+                start_idx = len(video_tiles)
+                video_tiles.extend(tiles)
+                tile_slices.append((start_idx, len(video_tiles)))
+                vor_masks.append(compute_voronoi_mask(w, h, centers, cfg.patch_grid_size))
+                item.image = None  # Free raw PIL RAM immediately after tiling
+
+            # Process tiles in GPU-safe chunks (<= 64 tiles per forward)
+            cls_chunks, q_chunks, s_chunks = [], [], []
+            for b_start in range(0, len(video_tiles), 64):
+                c_b, p_b = extractor.extract_tiles(video_tiles[b_start : b_start + 64])
+                pq_b, ps_b = quantize_int8_torch(p_b)
+                cls_chunks.append(c_b.cpu())
+                q_chunks.append(pq_b.cpu())
+                s_chunks.append(ps_b.cpu())
+            all_cls = torch.cat(cls_chunks, dim=0)
+            all_pq = torch.cat(q_chunks, dim=0)
+            all_ps = torch.cat(s_chunks, dim=0)
+
+            for item, (s_i, e_i), vor_m in zip(items, tile_slices, vor_masks):
+                item.cls_feats = all_cls[s_i:e_i]
+                item.patch_q = all_pq[s_i:e_i]
+                item.patch_scale = all_ps[s_i:e_i]
+                item.vor_mask = vor_m
         vid_frames_map[vid] = items
         all_frames.extend(items)
 

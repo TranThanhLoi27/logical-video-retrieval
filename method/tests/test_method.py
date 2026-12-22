@@ -272,6 +272,43 @@ class TestMACEVRMath(unittest.TestCase):
         res_false_pos = pipe.retrieve_videos("A hat is showcased throughout.", [frames[0]], mode="forall")
         self.assertGreater(res_neg["ranked_videos"][0][1], res_false_pos["ranked_videos"][0][1])
 
+        # Verify vectorized score_frames_stage2_batch matches score_single_frame_stage2 across mixed tile counts & H_k
+        e_H = torch.zeros(d); e_H[2] = 1.0
+        f_two_tiles = FrameItem(
+            video_id="v_mix",
+            frame_idx=0,
+            timestamp=1.0,
+            cls_feats=F.normalize(torch.cat([v0_cls, v1_cls], dim=0), dim=-1),
+            patch_feats=torch.cat([v0_patch, v1_patch], dim=0),
+            vor_mask=np.ones((2, 14, 14), dtype=bool),
+        )
+        # Mark anchor H on tile 1 for fallback/spatial mask check
+        f_two_tiles.patch_feats[1, 5, 5, 2] = 1.0
+        f_two_tiles.patch_feats[1, 5, 5, :] = F.normalize(f_two_tiles.patch_feats[1, 5, 5, :], dim=-1)
+
+        from method.calibration_bank import quantize_int8_torch
+        pq, ps = quantize_int8_torch(f_two_tiles.patch_feats)
+        f_quant = FrameItem(
+            video_id="v_quant",
+            frame_idx=1,
+            timestamp=2.0,
+            cls_feats=f_two_tiles.cls_feats,
+            patch_q=pq,
+            patch_scale=ps,
+            vor_mask=f_two_tiles.vor_mask,
+        )
+
+        test_frames = [frames[0], frames[1], f_two_tiles, f_quant]
+        parsed_q = pipe.decomposer.parse("A man wearing a shirt without a hat")
+        e_a, a_st, c_vecs = pipe._prepare_query_vectors(parsed_q)
+        b_sc, b_vt, b_pa, b_za = pipe.score_frames_stage2_batch([0, 1, 2, 3], test_frames, parsed_q, e_a, a_st, c_vecs, batch_size=2)
+        for i, fr in enumerate(test_frames):
+            s_sc, s_vt, s_pa, s_za = pipe.score_single_frame_stage2(fr, parsed_q, e_a, a_st, c_vecs)
+            self.assertAlmostEqual(b_sc[i], s_sc, places=4)
+            self.assertAlmostEqual(b_vt[i], s_vt, places=4)
+            self.assertAlmostEqual(b_pa[i], s_pa, places=4)
+            self.assertAlmostEqual(b_za[i], s_za, places=4)
+
 
 if __name__ == "__main__":
     unittest.main()

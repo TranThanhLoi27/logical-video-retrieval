@@ -17,6 +17,15 @@ def quantize_int8(arr: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     return q, scale.squeeze(-1)
 
 
+def quantize_int8_torch(t: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Quantize torch float/fp16 tensor (..., D) to int8 + fp16 scale on tensor device."""
+    t_f = t.float()
+    max_abs = t_f.abs().amax(dim=-1, keepdim=True)
+    scale = (max_abs / 127.0).clamp(min=1e-8).half()
+    q = (t_f / scale.float()).round().clamp(-127, 127).to(torch.int8)
+    return q, scale.squeeze(-1)
+
+
 def dequantize_int8(q: torch.Tensor, scale: torch.Tensor) -> torch.Tensor:
     """Dequantize int8 tensor (..., D) using per-vector fp16 scale (...,)."""
     return q.float() * scale.float().unsqueeze(-1)
@@ -237,3 +246,11 @@ class CalibrationRefBank:
         n_neg = int(null_scores.numel())
         count = int((null_scores >= score).sum().item())
         return (1.0 + count) / (1.0 + n_neg)
+
+    @staticmethod
+    def empirical_p_values_batch(scores: torch.Tensor, null_sorted: torch.Tensor) -> torch.Tensor:
+        """Vectorized Laplace-smoothed empirical p-value via searchsorted on ascending null_sorted."""
+        n_neg = int(null_sorted.numel())
+        idx = torch.searchsorted(null_sorted.float().contiguous(), scores.float().contiguous(), side="left")
+        counts = (n_neg - idx).float()
+        return (1.0 + counts) / (1.0 + n_neg)

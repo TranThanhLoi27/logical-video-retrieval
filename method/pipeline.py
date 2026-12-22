@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from .calibration_bank import CalibrationRefBank
+from .calibration_bank import CalibrationRefBank, dequantize_int8, quantize_int8_torch
 from .clearclip_extractor import ClearCLIPExtractor
 from .config import MACEConfig, ParsedQuery
 from .method1_decomposer import QueryDecomposer
@@ -25,7 +25,7 @@ from .scoring_pipeline import (
     stage1_rank_frames,
     temporal_nms,
 )
-from .spatial_grounding import compute_anchor_voronoi_mask, evaluate_raw_1x1_max
+from .spatial_grounding import compute_anchor_voronoi_mask, dilate_4_neighbor_soft, evaluate_raw_1x1_max
 from .tiling_voronoi import compute_voronoi_mask, extract_tiles
 
 
@@ -36,7 +36,9 @@ class FrameItem:
     timestamp: float
     image: Optional[Image.Image] = None
     cls_feats: Optional[torch.Tensor] = None    # (N_tile, D)
-    patch_feats: Optional[torch.Tensor] = None  # (N_tile, 14, 14, D) cached on CPU fp16
+    patch_feats: Optional[torch.Tensor] = None  # (N_tile, 14, 14, D) optional fp16/fp32 patches
+    patch_q: Optional[torch.Tensor] = None      # (N_tile, 14, 14, D) int8 quantized patches
+    patch_scale: Optional[torch.Tensor] = None  # (N_tile, 14, 14) fp16 quantization scales
     vor_mask: Optional[np.ndarray] = None       # (N_tile, 14, 14) bool
     lb_feat: Optional[torch.Tensor] = None      # (D_lb,)
     voronoi_centers: Optional[List[Tuple[float, float]]] = None
@@ -61,14 +63,26 @@ class MACEVRPipeline:
         self.decomposer = decomposer or QueryDecomposer(gguf_path=cfg.qwen_gguf_path)
         self.lb_text_encoder = lb_text_encoder
         self._cls_pack_cache: Dict[Tuple[int, int], Tuple[torch.Tensor, torch.Tensor]] = {}
-        self._patch_gpu_cache: "OrderedDict[int, torch.Tensor]" = OrderedDict()
+        self._patch_gpu_cache: "OrderedDict[Tuple[int, str, int], torch.Tensor]" = OrderedDict()
+        self._int8_gpu_cache: "OrderedDict[Tuple[int, str, int], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]" = OrderedDict()
+        self._null_sorted_cache: Dict[int, torch.Tensor] = {}
         self._patch_gpu_limit = 1500
+        self._int8_gpu_limit = 4500
         if torch.cuda.is_available():
             try:
                 vram_gb = torch.cuda.get_device_properties(self.extractor.device).total_memory / (1024 ** 3)
                 self._patch_gpu_limit = 4500 if vram_gb >= 12.0 else 1500
+                self._int8_gpu_limit = 15000 if vram_gb >= 12.0 else 6000
             except Exception:
                 pass
+
+    def _get_sorted_null(self, null_tensor: torch.Tensor) -> torch.Tensor:
+        key = id(null_tensor)
+        cached = self._null_sorted_cache.get(key)
+        if cached is None:
+            cached = torch.sort(null_tensor.float()).values.contiguous()
+            self._null_sorted_cache[key] = cached
+        return cached
 
     def _prepare_query_vectors(self, parsed: ParsedQuery) -> Tuple[
         Optional[torch.Tensor], Optional[Tuple[float, float, torch.Tensor]], List[Dict[str, object]]
@@ -123,16 +137,72 @@ class MACEVRPipeline:
                 "r_vecs": r_vecs,
                 "cls_stats": cls_stats_list,
                 "cls_nulls": cls_null_list,
+                "cls_nulls_sorted": [self._get_sorted_null(n) for n in cls_null_list],
                 "frame_max_nulls": frame_max_nulls,
+                "frame_max_nulls_sorted": [self._get_sorted_null(n) for n in frame_max_nulls],
                 "h_emb": h_emb,
                 "h_cls_stats": h_cls_stats,
                 "h_cls_null": h_cls_null,
+                "h_cls_null_sorted": self._get_sorted_null(h_cls_null) if h_cls_null is not None else None,
                 "h_patch_stats": h_patch_stats,
                 "lb_vecs": lb_vecs,
                 "lb_stats": lb_stats,
                 "lb_nulls": lb_nulls,
+                "lb_nulls_sorted": [self._get_sorted_null(n) for n in lb_nulls],
             })
         return e_A, a_stats, constraint_vecs
+
+    def _ensure_frame_features(self, frame: FrameItem) -> Tuple[torch.Tensor, torch.Tensor, np.ndarray]:
+        """Return (cls_feats_dev, patch_feats_dev, vor_mask) for a single frame."""
+        dev = self.extractor.device
+        fkey = (id(frame), frame.video_id, frame.frame_idx)
+        if frame.patch_feats is not None and frame.cls_feats is not None and frame.vor_mask is not None:
+            cls_feats = frame.cls_feats.to(dev)
+            if fkey in self._patch_gpu_cache:
+                patch_feats = self._patch_gpu_cache[fkey]
+                self._patch_gpu_cache.move_to_end(fkey)
+            else:
+                patch_feats = frame.patch_feats.to(dev)
+                if patch_feats.device.type == "cuda":
+                    self._patch_gpu_cache[fkey] = patch_feats
+                    while len(self._patch_gpu_cache) > self._patch_gpu_limit:
+                        self._patch_gpu_cache.popitem(last=False)
+            return cls_feats, patch_feats, frame.vor_mask
+
+        if frame.patch_q is not None and frame.patch_scale is not None and frame.cls_feats is not None and frame.vor_mask is not None:
+            cls_feats = frame.cls_feats.to(dev)
+            if fkey in self._int8_gpu_cache:
+                pq_g, ps_g, _ = self._int8_gpu_cache[fkey]
+                self._int8_gpu_cache.move_to_end(fkey)
+            else:
+                pq_g = frame.patch_q.to(dev)
+                ps_g = frame.patch_scale.to(dev)
+                vt_g = torch.from_numpy(frame.vor_mask).to(dev)
+                if pq_g.device.type == "cuda":
+                    self._int8_gpu_cache[fkey] = (pq_g, ps_g, vt_g)
+                    while len(self._int8_gpu_cache) > self._int8_gpu_limit:
+                        self._int8_gpu_cache.popitem(last=False)
+            patch_feats = dequantize_int8(pq_g, ps_g)
+            return cls_feats, patch_feats, frame.vor_mask
+
+        assert frame.image is not None
+        w, h = frame.image.size
+        tiles, centers = extract_tiles(
+            frame.image,
+            tile_size=self.cfg.tile_input_size,
+            single_thresh=self.cfg.aspect_single_threshold,
+            min_overlap=self.cfg.tile_overlap_min,
+        )
+        cls_feats, patch_feats = self.extractor.extract_tiles(tiles)
+        vor_mask = compute_voronoi_mask(w, h, centers, self.cfg.patch_grid_size)
+        frame.cls_feats = cls_feats.cpu()
+        frame.patch_feats = patch_feats.cpu()
+        frame.vor_mask = vor_mask
+        if patch_feats.device.type == "cuda":
+            self._patch_gpu_cache[fkey] = patch_feats
+            while len(self._patch_gpu_cache) > self._patch_gpu_limit:
+                self._patch_gpu_cache.popitem(last=False)
+        return cls_feats, patch_feats, vor_mask
 
     def score_single_frame_stage2(
         self,
@@ -146,39 +216,7 @@ class MACEVRPipeline:
         Run Stage 2 ClearCLIP + Calibration + Noisy-OR on a single frame.
         Returns: (S(I_t), V_total(I_t), p_A_cls, z_A_cls).
         """
-        dev = self.extractor.device
-        fid = id(frame)
-        if frame.patch_feats is not None and frame.cls_feats is not None and frame.vor_mask is not None:
-            cls_feats = frame.cls_feats.to(dev)
-            if fid in self._patch_gpu_cache:
-                patch_feats = self._patch_gpu_cache[fid]
-                self._patch_gpu_cache.move_to_end(fid)
-            else:
-                patch_feats = frame.patch_feats.to(dev)
-                if patch_feats.device.type == "cuda":
-                    self._patch_gpu_cache[fid] = patch_feats
-                    while len(self._patch_gpu_cache) > self._patch_gpu_limit:
-                        self._patch_gpu_cache.popitem(last=False)
-            vor_mask = frame.vor_mask
-        else:
-            assert frame.image is not None
-            w, h = frame.image.size
-            tiles, centers = extract_tiles(
-                frame.image,
-                tile_size=self.cfg.tile_input_size,
-                single_thresh=self.cfg.aspect_single_threshold,
-                min_overlap=self.cfg.tile_overlap_min,
-            )
-            cls_feats, patch_feats = self.extractor.extract_tiles(tiles)
-            vor_mask = compute_voronoi_mask(w, h, centers, self.cfg.patch_grid_size)
-            frame.cls_feats = cls_feats.cpu()
-            frame.patch_feats = patch_feats.cpu()
-            frame.vor_mask = vor_mask
-            if patch_feats.device.type == "cuda":
-                self._patch_gpu_cache[fid] = patch_feats
-                while len(self._patch_gpu_cache) > self._patch_gpu_limit:
-                    self._patch_gpu_cache.popitem(last=False)
-
+        cls_feats, patch_feats, vor_mask = self._ensure_frame_features(frame)
         if frame._vor_t is None or frame._vor_t.device != patch_feats.device:
             frame._vor_t = torch.from_numpy(vor_mask).to(patch_feats.device)
         vor_t = frame._vor_t
@@ -306,14 +344,13 @@ class MACEVRPipeline:
                 min_p_eff_all = min(min_p_eff_all, p_eff)
 
             v_k = compute_constraint_violation(p_eff_list, p_min_list, self.cfg.tau_p)
+            if c.scope_k == "micro_temporal" and not has_lb:
+                v_k *= 0.5
             v_list.append(v_k)
 
         if parsed.A:
-            z_clamped = max(-3.0, min(8.0, float(z_a_cls)))
-            s_pos = float(
-                0.5 * torch.sigmoid(torch.tensor(0.5 * z_clamped)).item()
-                + 0.22 * z_clamped
-            )
+            z_clamped = max(-5.0, float(z_a_cls))
+            s_pos = float(0.20 * z_clamped)
         else:
             if min_p_eff_all > self.cfg.tau_p:
                 s_pos = float(min(0.80, 0.35 + 0.5 * min_p_eff_all))
@@ -321,6 +358,253 @@ class MACEVRPipeline:
                 s_pos = float(min_p_eff_all)
         score, v_total = score_frame_stage2(s_pos, v_list, self.cfg)
         return score, v_total, p_a_cls, z_a_cls
+
+    @torch.inference_mode()
+    def score_frames_stage2_batch(
+        self,
+        frame_indices: List[int],
+        frames: List[FrameItem],
+        parsed: ParsedQuery,
+        e_A: Optional[torch.Tensor],
+        a_stats: Optional[Tuple[float, float, torch.Tensor]],
+        constraint_vecs: List[Dict[str, object]],
+        batch_size: int = 128,
+    ) -> Tuple[List[float], List[float], List[float], List[float]]:
+        """
+        Vectorized batched Stage 2 ClearCLIP + Calibration + Noisy-OR across selected frames.
+        Eliminates per-frame Python loops & CUDA .item() sync stalls while staying exact.
+        """
+        n_total = len(frame_indices)
+        if n_total == 0:
+            return [], [], [], []
+
+        dev = self.extractor.device
+        # Materialize any lazy image-only frames once before batching
+        for idx in frame_indices:
+            f = frames[idx]
+            if f.cls_feats is None or f.vor_mask is None or (f.patch_q is None and f.patch_feats is None):
+                self._ensure_frame_features(f)
+
+        out_scores: List[float] = [0.0] * n_total
+        out_vtots: List[float] = [0.0] * n_total
+        out_pas: List[float] = [1.0] * n_total
+        out_zas: List[float] = [0.0] * n_total
+
+        null_a_sorted = self._get_sorted_null(a_stats[2]) if (a_stats is not None) else None
+
+        for start in range(0, n_total, batch_size):
+            sub_idxs = frame_indices[start : start + batch_size]
+            bsz = len(sub_idxs)
+            sub_frames = [frames[i] for i in sub_idxs]
+            t_max = max(int(f.cls_feats.shape[0]) for f in sub_frames)
+            gh, gw, d_dim = (
+                int(sub_frames[0].vor_mask.shape[1]),
+                int(sub_frames[0].vor_mask.shape[2]),
+                int(sub_frames[0].cls_feats.shape[-1]),
+            )
+
+            cls_pad = torch.zeros((bsz, t_max, d_dim), dtype=torch.float32, device=dev)
+            cls_valid = torch.zeros((bsz, t_max), dtype=torch.bool, device=dev)
+            patch_pad = torch.zeros((bsz, t_max, gh, gw, d_dim), dtype=torch.float32, device=dev)
+            vor_pad = torch.zeros((bsz, t_max, gh, gw), dtype=torch.bool, device=dev)
+
+            for bi, f in enumerate(sub_frames):
+                nt = int(f.cls_feats.shape[0])
+                cls_pad[bi, :nt] = f.cls_feats.to(dev, dtype=torch.float32)
+                cls_valid[bi, :nt] = True
+                fkey = (id(f), f.video_id, f.frame_idx)
+                if f.patch_q is not None and f.patch_scale is not None:
+                    if fkey in self._int8_gpu_cache:
+                        pq_g, ps_g, vt_g = self._int8_gpu_cache[fkey]
+                        self._int8_gpu_cache.move_to_end(fkey)
+                    else:
+                        pq_g = f.patch_q.to(dev)
+                        ps_g = f.patch_scale.to(dev)
+                        vt_g = torch.from_numpy(f.vor_mask).to(dev)
+                        if pq_g.device.type == "cuda":
+                            self._int8_gpu_cache[fkey] = (pq_g, ps_g, vt_g)
+                            while len(self._int8_gpu_cache) > self._int8_gpu_limit:
+                                self._int8_gpu_cache.popitem(last=False)
+                    patch_pad[bi, :nt] = dequantize_int8(pq_g, ps_g)
+                    vor_pad[bi, :nt] = vt_g
+                else:
+                    if fkey in self._patch_gpu_cache:
+                        pf_g = self._patch_gpu_cache[fkey]
+                        self._patch_gpu_cache.move_to_end(fkey)
+                    else:
+                        pf_g = f.patch_feats.to(dev)
+                        if pf_g.device.type == "cuda":
+                            self._patch_gpu_cache[fkey] = pf_g
+                            while len(self._patch_gpu_cache) > self._patch_gpu_limit:
+                                self._patch_gpu_cache.popitem(last=False)
+                    patch_pad[bi, :nt] = pf_g.float()
+                    if f._vor_t is None or f._vor_t.device != dev:
+                        f._vor_t = torch.from_numpy(f.vor_mask).to(dev)
+                    vor_pad[bi, :nt] = f._vor_t
+
+            p_a_t = torch.ones((bsz,), dtype=torch.float32, device=dev)
+            z_a_t = torch.zeros((bsz,), dtype=torch.float32, device=dev)
+            if parsed.A and e_A is not None and a_stats is not None:
+                mu_a, sig_a, _ = a_stats
+                e_a_f32 = e_A.to(dev, dtype=torch.float32).view(-1)
+                sims_a = torch.matmul(cls_pad, e_a_f32).masked_fill(~cls_valid, -1e4)
+                s_max_a = sims_a.max(dim=1).values
+                mean_cls = (cls_pad * cls_valid.unsqueeze(-1)).sum(dim=1) / cls_valid.sum(dim=1, keepdim=True).clamp(min=1)
+                s_mean_a = torch.matmul(F.normalize(mean_cls, dim=-1), e_a_f32)
+                sim_a = 0.5 * s_mean_a + 0.5 * s_max_a
+                p_a_t = CalibrationRefBank.empirical_p_values_batch(sim_a, null_a_sorted)
+                z_a_t = (sim_a - mu_a) / sig_a
+
+            prod_clean = torch.ones((bsz,), dtype=torch.float32, device=dev)
+            min_p_eff_all = torch.ones((bsz,), dtype=torch.float32, device=dev)
+            p_all = t_max * gh * gw
+            vor_flat = vor_pad.reshape(bsz, p_all)
+            has_lb_vec = torch.tensor(
+                [f.lb_feat is not None for f in sub_frames], dtype=torch.bool, device=dev
+            )
+            lb_batch = (
+                torch.stack(
+                    [f.lb_feat.float().view(-1) if f.lb_feat is not None else torch.zeros(1) for f in sub_frames],
+                    dim=0,
+                ).to(dev)
+                if has_lb_vec.all()
+                else None
+            )
+
+            for c, c_info in zip(parsed.constraints, constraint_vecs):
+                l_k = len(c.E_lex)
+                active_mask: Optional[torch.Tensor] = None
+                subject_absent = torch.zeros((bsz,), dtype=torch.bool, device=dev)
+                use_cls_fb = torch.zeros((bsz,), dtype=torch.bool, device=dev)
+
+                if c.H_k and c_info["h_emb"] is not None:
+                    med_h, mad_h = c_info["h_patch_stats"]
+                    h_vec = c_info["h_emb"].to(dev, dtype=torch.float32).view(-1)
+                    m_h = torch.matmul(patch_pad, h_vec)
+                    z_h = (m_h - med_h) / (1.4826 * mad_h + self.cfg.mad_eps)
+                    m_norm = torch.sigmoid(self.cfg.mask_sigmoid_temp * (z_h - self.cfg.mask_z_shift))
+                    if c.rel_k in ("co_object", "garment_attr"):
+                        m_dil = dilate_4_neighbor_soft(
+                            m_norm.reshape(bsz * t_max, gh, gw),
+                            weight=self.cfg.dilation_weight,
+                            steps=self.cfg.dilation_steps,
+                        ).reshape(bsz, t_max, gh, gw)
+                    else:
+                        m_dil = m_norm
+                    active_mask = (m_dil >= self.cfg.mask_threshold) & vor_pad
+                    m_act_h = active_mask.sum(dim=(1, 2, 3))
+                    zero_h = m_act_h == 0
+                    if zero_h.any():
+                        h_cls = torch.matmul(cls_pad, h_vec).masked_fill(~cls_valid, -1e4).max(dim=1).values
+                        p_h_cls = CalibrationRefBank.empirical_p_values_batch(
+                            h_cls, c_info["h_cls_null_sorted"]
+                        )
+                        use_cls_fb = zero_h & (p_h_cls < self.cfg.fallback_cls_p_thresh)
+                        subject_absent = zero_h & ~use_cls_fb
+
+                omega_flat = vor_flat if active_mask is None else (active_mask.reshape(bsz, p_all) & vor_flat)
+                m_act = omega_flat.sum(dim=1)
+                has_lb = bool(has_lb_vec.all().item()) and bool(c_info["lb_vecs"]) and bool(c_info["lb_nulls"])
+
+                v_k = torch.zeros((bsz,), dtype=torch.float32, device=dev)
+                for b_idx in range(l_k):
+                    r_b = c_info["r_vecs"][b_idx].to(dev, dtype=torch.float32).view(-1)
+                    n_neg_patch = int(c_info["frame_max_nulls"][b_idx].numel())
+                    n_neg_cls = int(c_info["cls_nulls"][b_idx].numel())
+                    p_min_patch = l_k / (1.0 + n_neg_patch)
+                    p_min_cls = l_k / (1.0 + n_neg_cls)
+
+                    p_stat = torch.ones((bsz,), dtype=torch.float32, device=dev)
+                    p_min_stat = torch.full((bsz,), p_min_patch, dtype=torch.float32, device=dev)
+
+                    if c.scope_k in ("static_frame", "hybrid_AND", "hybrid_OR") or not has_lb:
+                        sims_b = torch.matmul(patch_pad, r_b).reshape(bsz, p_all).masked_fill(~omega_flat, -1e4)
+                        if p_all >= 2:
+                            top2 = torch.topk(sims_b, k=2, dim=1).values
+                            s_star = torch.where(m_act >= 2, 0.5 * top2[:, 0] + 0.5 * top2[:, 1], top2[:, 0])
+                        else:
+                            s_star = sims_b[:, 0]
+                        p_patch_raw = CalibrationRefBank.empirical_p_values_batch(
+                            s_star, c_info["frame_max_nulls_sorted"][b_idx]
+                        )
+                        p_patch_raw = torch.where(m_act > 0, p_patch_raw, torch.ones_like(p_patch_raw))
+                        p_patch_scaled = (l_k * p_patch_raw).clamp(max=1.0)
+
+                        if use_cls_fb.any() or (self.cfg.dual_scale_global_cls and not c.H_k):
+                            s_cls_b = torch.matmul(cls_pad, r_b).masked_fill(~cls_valid, -1e4).max(dim=1).values
+                            p_cls_raw = CalibrationRefBank.empirical_p_values_batch(
+                                s_cls_b, c_info["cls_nulls_sorted"][b_idx]
+                            )
+                            p_cls_scaled = (l_k * p_cls_raw).clamp(max=1.0)
+                        else:
+                            p_cls_scaled = torch.ones((bsz,), dtype=torch.float32, device=dev)
+
+                        if self.cfg.dual_scale_global_cls and not c.H_k:
+                            p_dual = (2.0 * l_k * torch.minimum(p_patch_raw, p_cls_raw)).clamp(max=1.0)
+                            p_stat = torch.where(use_cls_fb, p_cls_scaled, p_dual)
+                            p_min_dual = min(1.0, (2.0 * l_k) / (1.0 + min(n_neg_patch, n_neg_cls)))
+                            p_min_stat = torch.where(use_cls_fb, torch.full_like(p_min_stat, p_min_cls), torch.full_like(p_min_stat, p_min_dual))
+                        else:
+                            p_stat = torch.where(use_cls_fb, p_cls_scaled, p_patch_scaled)
+                            p_min_stat = torch.where(use_cls_fb, torch.full_like(p_min_stat, p_min_cls), p_min_stat)
+
+                    p_dyn = torch.ones((bsz,), dtype=torch.float32, device=dev)
+                    p_min_dyn = p_min_patch
+                    if c.scope_k in ("micro_temporal", "hybrid_AND", "hybrid_OR") and has_lb and lb_batch is not None:
+                        lb_e = c_info["lb_vecs"][b_idx].to(dev, dtype=torch.float32).view(-1)
+                        s_lb = torch.matmul(lb_batch, lb_e)
+                        p_raw_dyn = CalibrationRefBank.empirical_p_values_batch(
+                            s_lb, c_info["lb_nulls_sorted"][b_idx]
+                        )
+                        n_neg_dyn = int(c_info["lb_nulls"][b_idx].numel())
+                        p_dyn = (l_k * p_raw_dyn).clamp(max=1.0)
+                        p_min_dyn = l_k / (1.0 + n_neg_dyn)
+
+                    if c.scope_k == "static_frame" or not has_lb:
+                        p_eff = p_stat
+                        p_min = p_min_stat
+                    elif c.scope_k == "micro_temporal":
+                        p_eff = p_dyn
+                        p_min = torch.full((bsz,), p_min_dyn, dtype=torch.float32, device=dev)
+                    elif c.scope_k == "hybrid_AND":
+                        p_eff = torch.maximum(p_stat, p_dyn)
+                        p_min = torch.maximum(p_min_stat, torch.full((bsz,), p_min_dyn, dtype=torch.float32, device=dev))
+                    else:
+                        p_eff = (2.0 * torch.minimum(p_stat, p_dyn)).clamp(max=1.0)
+                        p_min = (2.0 * torch.minimum(p_min_stat, torch.full((bsz,), p_min_dyn, dtype=torch.float32, device=dev))).clamp(max=1.0)
+
+                    min_p_eff_all = torch.where(~subject_absent, torch.minimum(min_p_eff_all, p_eff), min_p_eff_all)
+                    tau_eff = torch.clamp(1.5 * p_min, min=self.cfg.tau_p)
+                    denom = (tau_eff - p_min).clamp(min=1e-8)
+                    ratio = ((tau_eff - p_eff) / denom).clamp(min=0.0, max=1.0)
+                    v_k = torch.maximum(v_k, ratio * ratio)
+
+                if c.scope_k == "micro_temporal" and not has_lb:
+                    v_k = 0.5 * v_k
+                v_k = torch.where(subject_absent, torch.zeros_like(v_k), v_k)
+                prod_clean = prod_clean * (1.0 - v_k.clamp(min=0.0, max=1.0))
+
+            v_tot_t = (1.0 - prod_clean).clamp(min=0.0, max=1.0)
+            if parsed.A:
+                s_pos_t = 0.20 * z_a_t.clamp(min=-5.0)
+            else:
+                s_pos_t = torch.where(
+                    min_p_eff_all > self.cfg.tau_p,
+                    (0.35 + 0.5 * min_p_eff_all).clamp(max=0.80),
+                    min_p_eff_all,
+                )
+            sc_t = s_pos_t - self.cfg.lambda_penalty * v_tot_t
+
+            sc_cpu = sc_t.cpu().tolist()
+            v_cpu = v_tot_t.cpu().tolist()
+            pa_cpu = p_a_t.cpu().tolist()
+            za_cpu = z_a_t.cpu().tolist()
+            out_scores[start : start + bsz] = sc_cpu
+            out_vtots[start : start + bsz] = v_cpu
+            out_pas[start : start + bsz] = pa_cpu
+            out_zas[start : start + bsz] = za_cpu
+
+        return out_scores, out_vtots, out_pas, out_zas
 
     def retrieve_videos(
         self,
@@ -382,8 +666,9 @@ class MACEVRPipeline:
         vid_s1_scores.sort(key=lambda x: x[1], reverse=True)
         top_vids = [v for v, _ in vid_s1_scores[: self.cfg.top_m_videos]]
 
-        ranked_videos = []
-        pool_p_a, pool_z_a, pool_v_max = [], [], []
+        # Collect all selected frames across top_vids and run Stage 2 in one vectorized pass
+        vid_v_eval: List[Tuple[str, List[int]]] = []
+        flat_frame_idxs: List[int] = []
         for vid in top_vids:
             v_eval_idxs = select_v_eval_for_video(
                 vid_to_indices[vid],
@@ -394,24 +679,31 @@ class MACEVRPipeline:
                 mode=mode,
                 max_frames=self.cfg.v_eval_per_video,
             )
-            s_pos_list, v_tot_list, p_a_list, z_a_list = [], [], [], []
-            for idx in v_eval_idxs:
-                sc, v_tot, p_a, z_a = self.score_single_frame_stage2(
-                    frames[idx], parsed, e_A, a_stats, constraint_vecs
-                )
-                s_pos = sc + self.cfg.lambda_penalty * v_tot
-                s_pos_list.append(s_pos)
-                v_tot_list.append(v_tot)
-                p_a_list.append(p_a)
-                z_a_list.append(z_a)
+            vid_v_eval.append((vid, v_eval_idxs))
+            flat_frame_idxs.extend(v_eval_idxs)
+
+        sc_all, vt_all, pa_all, za_all = self.score_frames_stage2_batch(
+            flat_frame_idxs, frames, parsed, e_A, a_stats, constraint_vecs
+        )
+
+        ranked_videos = []
+        pool_p_a, pool_z_a, pool_v_max = [], [], []
+        offset = 0
+        for vid, v_eval_idxs in vid_v_eval:
+            cnt = len(v_eval_idxs)
+            sc_slice = sc_all[offset : offset + cnt]
+            v_tot_list = vt_all[offset : offset + cnt]
+            p_a_list = pa_all[offset : offset + cnt]
+            z_a_list = za_all[offset : offset + cnt]
+            offset += cnt
+
+            s_pos_list = [sc + self.cfg.lambda_penalty * vt for sc, vt in zip(sc_slice, v_tot_list)]
 
             s_vid_pos_override = None
             if parsed.A and a_stats is not None and mode == "forall":
                 mu_a, sig_a, _ = a_stats
-                z_a_vid = max(-3.0, min(8.0, float((vid_s1_pos_map[vid] - mu_a) / sig_a)))
-                s_vid_pos_override = float(
-                    0.5 * torch.sigmoid(torch.tensor(0.5 * z_a_vid)).item() + 0.22 * z_a_vid
-                )
+                z_a_vid = max(-5.0, float((vid_s1_pos_map[vid] - mu_a) / sig_a))
+                s_vid_pos_override = float(0.20 * z_a_vid)
 
             vid_score = aggregate_video_score(
                 s_pos_list,
