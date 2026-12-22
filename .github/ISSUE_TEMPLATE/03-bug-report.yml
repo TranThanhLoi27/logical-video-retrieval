@@ -1,0 +1,41 @@
+name: "[BUG] Bug Report"
+description: Report a reproducible defect in method/, kaggle_bundle/, scripts/, or docs/.
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Affected Component
+      options:
+        - method/
+        - kaggle_bundle/
+        - scripts/
+        - docs/
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Observed Error / Log Snippet
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: root_cause
+    attributes:
+      label: Root-Cause Analysis
+    validations:
+      required: false
+  - type: textarea
+    id: proposed_fix
+    attributes:
+      label: Proposed Fix
+    validations:
+      required: false

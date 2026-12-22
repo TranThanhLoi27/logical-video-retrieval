@@ -1,0 +1,34 @@
+name: "[INFRA] Infra / Ops / Governance / Docs"
+description: Propose Kaggle ops, CI/CD, governance, or documentation improvements.
+title: "[INFRA] "
+labels: ["infra"]
+body:
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - Kaggle Ops
+        - CI/CD
+        - Governance
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective
+    validations:
+      required: true
+  - type: textarea
+    id: budget_impact
+    attributes:
+      label: Impact on Local Machine / Kaggle Budget
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification Plan
+    validations:
+      required: true

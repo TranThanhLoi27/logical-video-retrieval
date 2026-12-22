@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Engineering & Agent Governance
+    url: https://github.com/TranThanhLoi27/logical-video-retrieval/blob/main/AGENTS.md
+    about: Read AGENTS.md and CONTRIBUTING.md before proposing changes.

@@ -1,0 +1,37 @@
+name: "[METHOD] Method / Algorithm Change"
+description: Propose a mathematical, scoring, parser, or architecture change inside method/.
+title: "[METHOD] "
+labels: ["method-change"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Problem / Mathematical Motivation
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Exact Formula / Code Scope inside method/
+    validations:
+      required: true
+  - type: textarea
+    id: constants_vs_hparams
+    attributes:
+      label: Proven Constants vs. Validation-Tuned Hyperparameters
+      description: Distinguish fixed mathematical constants from tuned config values.
+    validations:
+      required: true
+  - type: textarea
+    id: test_plan
+    attributes:
+      label: Required Unit Tests & Ablation Plan
+    validations:
+      required: true
+  - type: textarea
+    id: sync_impact
+    attributes:
+      label: Docs / Report / Citation Sync Impact
+      placeholder: List updates needed in README.md, report.md, EXPERIMENT_LEDGER.md, CITATIONS_REGISTRY.md.
+    validations:
+      required: true
