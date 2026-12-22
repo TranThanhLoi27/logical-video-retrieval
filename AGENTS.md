@@ -101,7 +101,18 @@ Every agent session that edits the repository MUST append an English entry to [`
 
 ---
 
-## 8. Automated Consistency Gate
+## 8. Mandatory Git Workflow (No Direct Pushes to `main`)
+
+Every agent and contributor MUST follow [`CONTRIBUTING.md`](CONTRIBUTING.md):
+1. Start every task from a GitHub Issue using `.github/ISSUE_TEMPLATE/`.
+2. Work on a dedicated feature branch (`feat/`, `fix/`, `exp/`, `infra/`, `docs/`). **NEVER** push directly to `main`.
+3. Run `python scripts/install_git_hooks.py` so `pre-commit`, `commit-msg`, and `pre-push` hooks execute automatically.
+4. Open a Pull Request using `.github/PULL_REQUEST_TEMPLATE.md` linking `Closes #<issue_id>` and updating `CHANGELOG_AGENTS.md`.
+5. Wait for both GitHub Actions CI checks (`governance-and-hygiene`, `unit-tests-cpu`) to pass before **Squash & Merge** into `main`.
+
+---
+
+## 9. Automated Consistency Gate
 
 Before closing any session, run:
 ```powershell

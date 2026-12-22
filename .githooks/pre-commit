@@ -1,0 +1,11 @@
+#!/usr/bin/env sh
+set -eu
+if command -v python >/dev/null 2>&1; then
+  PY=python
+elif command -v python3 >/dev/null 2>&1; then
+  PY=python3
+else
+  echo "ERROR: python not found in PATH" >&2
+  exit 1
+fi
+exec "$PY" scripts/git_hooks.py pre-commit

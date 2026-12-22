@@ -54,3 +54,26 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation changes)
   - [x] `KAGGLE_WORKFLOW.md`
 - **Next Step:** Commit cleanly so `git_dirty: false`, push (or note remote permission status), upload `thangtran07/mace-vr-method-code`, push Kaggle Pass 1, and monitor status.
+
+## Entry #3 — 2026-12-22 | `[INFRA-OPS]` `[DOCS-SYNC]`
+- **Objective:** Verify locally pulled Kaggle Pass-1 cache (`thangtran07/mace-vr-msrvtt-cache`), wire it into `kaggle_bundle/kernel/kernel-metadata.json` (without running `mode=eval`), and establish the full team & multi-agent GitHub workflow (Issue/PR templates, cross-platform local Git hooks, GitHub Actions PR CI gate, `CONTRIBUTING.md`, updated `AGENTS.md`, and expanded consistency auditor).
+- **Exact File Diffs:**
+  - `method/`: ZERO modifications (`git diff origin/main -- method/` remains empty).
+  - `kaggle_bundle/kernel/kernel-metadata.json`: Added `"thangtran07/mace-vr-msrvtt-cache"` alongside `"thangtran07/mace-vr-method-code"`.
+  - `KAGGLE_WORKFLOW.md`: Documented frozen cache dataset wiring and auto-discovery behavior.
+  - `.github/ISSUE_TEMPLATE/{config.yml,01-experiment-proposal.yml,02-method-change.yml,03-bug-report.yml,04-infra-ops-docs.yml}` (new): Structured YAML issue forms (`blank_issues_enabled: false`).
+  - `.github/PULL_REQUEST_TEMPLATE.md` (new): Enforceable PR checklist linking `Closes #<id>`.
+  - `.github/workflows/pr-gate.yml` (new): CPU-only PR CI gate (`governance-and-hygiene` + `unit-tests-cpu`).
+  - `.githooks/{pre-commit,commit-msg,pre-push}`, `scripts/git_hooks.py`, `scripts/install_git_hooks.py` (new): Cross-platform local Git hooks blocking secrets/binaries/`>5MB`, enforcing Conventional Commits, and blocking direct push to `main`.
+  - `CONTRIBUTING.md` (new), `AGENTS.md`, `README.md`: Documented end-to-end PR workflow, Squash & Merge policy, and GitHub branch protection setup.
+  - `scripts/audit_repo_consistency.py`: Expanded checks to cover workflow files, hooks, CI gate, and `kernel-metadata.json` cache source.
+- **Verification Results:**
+  - Local cache SHA-256 verification: 4/4 artifacts exact `[MATCH]` (`parsed_cache.jsonl` `1.22 MB`, `msrvtt_refbank.pt` `579.42 MB`, `msr_vtt_retrieval_rephrased_llama.csv` `1.16 MB`, `msr_vtt_mcq_rephrased_llama.csv` `0.21 MB`; `commit=a964d113d4e4`, `dirty=False`).
+  - `git diff origin/main -- method/`: Empty (`0` lines changed).
+  - `py_compile`, `unittest`, `scripts/audit_repo_consistency.py`, `git_hooks.py pre-commit`, `--dry-run`: Verified before PR merge (see PR checks).
+- **Sync Status:**
+  - [x] `README.md`
+  - [ ] `experiments/EXPERIMENT_LEDGER.md` (N/A — no eval run executed in this phase)
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation changes)
+  - [x] `KAGGLE_WORKFLOW.md`
+- **Next Step:** Open PR closing Issue `#1`, confirm `governance-and-hygiene` and `unit-tests-cpu` pass, Squash & Merge into `main`, then proceed to controlled Kaggle `mode=eval` experiments in a separate `[EXP]` issue.

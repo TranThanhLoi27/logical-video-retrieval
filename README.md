@@ -123,6 +123,7 @@ python -m method.scripts.eval_negbench_msrvtt \
 
 ## Governance & Kaggle Workflow
 - [`AGENTS.md`](AGENTS.md) — Canonical multi-agent governance, SSOT hierarchy, and scientific rules
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — Team & agent Git workflow, Issue/PR templates, hooks, and CI gates
 - [`CHANGELOG_AGENTS.md`](CHANGELOG_AGENTS.md) — Chronological agent change log
 - [`experiments/EXPERIMENT_LEDGER.md`](experiments/EXPERIMENT_LEDGER.md) — Structured experiment provenance ledger
 - [`docs/CITATIONS_REGISTRY.md`](docs/CITATIONS_REGISTRY.md) — Verified citations and external baseline provenance

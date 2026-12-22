@@ -11,6 +11,7 @@ Checks:
 from __future__ import annotations
 
 import ast
+import json
 import re
 import subprocess
 import sys
@@ -21,11 +22,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED_FILES = [
     "AGENTS.md",
+    "CONTRIBUTING.md",
     "CHANGELOG_AGENTS.md",
     "experiments/EXPERIMENT_LEDGER.md",
     "experiments/runs/schema.json",
     "docs/CITATIONS_REGISTRY.md",
     "KAGGLE_WORKFLOW.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/ISSUE_TEMPLATE/01-experiment-proposal.yml",
+    ".github/ISSUE_TEMPLATE/02-method-change.yml",
+    ".github/ISSUE_TEMPLATE/03-bug-report.yml",
+    ".github/ISSUE_TEMPLATE/04-infra-ops-docs.yml",
+    ".github/workflows/pr-gate.yml",
+    ".githooks/pre-commit",
+    ".githooks/commit-msg",
+    ".githooks/pre-push",
+    "scripts/git_hooks.py",
+    "scripts/install_git_hooks.py",
 ]
 
 REQUIRED_METHOD_FILES = [
@@ -122,12 +136,30 @@ def check_method_structure() -> List[str]:
     return violations
 
 
+def check_kaggle_metadata_cache_source() -> List[str]:
+    violations: List[str] = []
+    meta_path = REPO_ROOT / "kaggle_bundle" / "kernel" / "kernel-metadata.json"
+    if not meta_path.exists():
+        return ["[KAGGLE] Missing kaggle_bundle/kernel/kernel-metadata.json"]
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [f"[KAGGLE] Invalid JSON in kernel-metadata.json: {exc}"]
+    sources = meta.get("dataset_sources", [])
+    if "thangtran07/mace-vr-msrvtt-cache" not in sources:
+        violations.append("[KAGGLE] kernel-metadata.json missing dataset_source 'thangtran07/mace-vr-msrvtt-cache'")
+    if "thangtran07/mace-vr-method-code" not in sources:
+        violations.append("[KAGGLE] kernel-metadata.json missing dataset_source 'thangtran07/mace-vr-method-code'")
+    return violations
+
+
 def main() -> int:
     violations: List[str] = []
     violations.extend(check_required_files())
     violations.extend(check_tracked_and_bundle_hygiene())
     violations.extend(check_workflow_script_refs())
     violations.extend(check_method_structure())
+    violations.extend(check_kaggle_metadata_cache_source())
 
     if violations:
         print(f"AUDIT FAILED - {len(violations)} violation(s) found:", file=sys.stderr)

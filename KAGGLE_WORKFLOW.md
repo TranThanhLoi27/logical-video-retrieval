@@ -41,12 +41,13 @@ What Pass 1 ([`kaggle_bundle/kernel/run_mace_vr.py`](kaggle_bundle/kernel/run_ma
 
 ---
 
-## Step 2 — Cloud Freeze for Fast Future Kaggle Runs
+## Step 2 — Cloud Freeze for Fast Future Kaggle Runs (DONE)
 
-Once Pass 1 completes on Kaggle:
-1. Open the finished run of `thangtran07/mace-vr-negbench-msrvtt` → **Output** tab.
-2. Click **New Dataset** to freeze `mace_cache/` as a private Kaggle dataset.
-3. Attach that dataset slug in [`kaggle_bundle/kernel/kernel-metadata.json`](kaggle_bundle/kernel/kernel-metadata.json) for future `--mode eval` / `--mode full` runs without re-parsing or rebuilding `RefBank`.
+Pass 1 (`mode=preprocess`, `commit=a964d113d4e4`, `dirty=False`) completed and its compact cache (`610.3 MB` total output) is frozen as the permanent private Kaggle dataset:
+- **`thangtran07/mace-vr-msrvtt-cache`**
+
+Both `thangtran07/mace-vr-method-code` and `thangtran07/mace-vr-msrvtt-cache` are now wired in [`kaggle_bundle/kernel/kernel-metadata.json`](kaggle_bundle/kernel/kernel-metadata.json).
+[`kaggle_bundle/kernel/run_mace_vr.py`](kaggle_bundle/kernel/run_mace_vr.py) auto-discovers `parsed_cache.jsonl`, `msrvtt_refbank.pt`, and both NegBench CSVs anywhere under `/kaggle/input/**` (nested inside `mace_cache/` or at dataset root), so subsequent `--mode eval` / `--mode full` runs skip both `preparse_queries` and `build_msrvtt_refbank`.
 
 ---
 
