@@ -187,6 +187,7 @@ def main() -> None:
     parser.add_argument("--hf-model", type=str, default=None)
     parser.add_argument("--parsed-cache", type=Path, default=None)
     parser.add_argument("--stride-sec", type=float, default=1.0)
+    parser.add_argument("--max-frames", type=int, default=16)
     parser.add_argument("--use-dhash", action="store_true")
     parser.add_argument("--no-dual-scale-cls", action="store_true")
     parser.add_argument("--no-naclip", action="store_true")
@@ -241,7 +242,13 @@ def main() -> None:
         vid = vp.stem
         if vid in vid_frames_map:
             continue
-        items = sample_video_frames(vp, vid, stride_sec=args.stride_sec, use_dhash=args.use_dhash)
+        items = sample_video_frames(
+            vp,
+            vid,
+            stride_sec=args.stride_sec,
+            max_frames=args.max_frames,
+            use_dhash=args.use_dhash,
+        )
         if items:
             video_tiles = []
             tile_slices = []
