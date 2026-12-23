@@ -55,12 +55,17 @@ class ClearCLIPExtractor:
         self.preprocess = preprocess
         self.tokenizer = open_clip.get_tokenizer(model_name)
         self.batch_first = bool(getattr(self.model.visual.transformer.resblocks[0].attn, "batch_first", False))
+        proj = getattr(self.model.visual, "proj", None)
+        if proj is not None and hasattr(proj, "shape") and len(proj.shape) == 2:
+            self.embed_dim = int(proj.shape[1])
+        else:
+            self.embed_dim = int(getattr(self.model.visual, "output_dim", 512))
 
     @torch.inference_mode()
     def encode_text(self, texts: List[str]) -> torch.Tensor:
         """Encode a list of strings into L2-normalized CLIP text embeddings (M, D)."""
         if not texts:
-            return torch.empty((0, 512), device=self.device, dtype=self.dtype)
+            return torch.empty((0, self.embed_dim), device=self.device, dtype=self.dtype)
         tokens = self.tokenizer(texts).to(self.device)
         feats = self.model.encode_text(tokens)
         return F.normalize(feats.float(), dim=-1).to(self.dtype)

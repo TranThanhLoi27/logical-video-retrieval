@@ -51,6 +51,27 @@ def probit_from_p(p: float) -> float:
     return z_ev
 
 
+def expected_top2_mean_blend_null(n_frames: int) -> float:
+    """
+    Exact Blom normal order-statistic expectation of:
+      0.5 * top2_mean(Z_1..Z_T) + 0.5 * mean(Z_1..Z_T)
+    under i.i.d. Z_t ~ N(0, 1). Returns 0.0 for T <= 1 (exact for single-image COCO).
+    Reference values: T=1 -> 0.0, T=4 -> ~0.332, T=12 -> ~0.686, T=16 -> ~0.763.
+    """
+    t = int(n_frames)
+    if t <= 1:
+        return 0.0
+    u1 = (t - 0.375) / (t + 0.25)
+    u2 = (t - 1.375) / (t + 0.25)
+    e1 = math.sqrt(2.0) * float(
+        torch.special.erfinv(torch.tensor(2.0 * u1 - 1.0, dtype=torch.float64)).item()
+    )
+    e2 = math.sqrt(2.0) * float(
+        torch.special.erfinv(torch.tensor(2.0 * u2 - 1.0, dtype=torch.float64)).item()
+    )
+    return float(0.5 * 0.5 * (e1 + e2))
+
+
 def combine_dual_scale_p(
     p_patch: float,
     p_cls: float,

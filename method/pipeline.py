@@ -23,6 +23,7 @@ from .scoring_pipeline import (
     combine_dual_scale_p_batch,
     compute_constraint_violation,
     compute_protected_residual,
+    expected_top2_mean_blend_null,
     probit_from_p,
     score_frame_stage2,
     select_v_eval_for_video,
@@ -76,6 +77,7 @@ class MACEVRPipeline:
         self._int8_gpu_cache: "OrderedDict[Tuple[int, str, int], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]" = OrderedDict()
         self._null_sorted_cache: Dict[int, torch.Tensor] = {}
         self._last_e_A_views: Optional[Tuple[torch.Tensor, torch.Tensor]] = None
+        self._last_a_views: Optional[List[Tuple[torch.Tensor, Optional[Tuple[float, float, torch.Tensor]]]]] = None
         self._patch_gpu_limit = 1500
         self._int8_gpu_limit = 4500
         if torch.cuda.is_available():
@@ -98,12 +100,19 @@ class MACEVRPipeline:
         Optional[torch.Tensor], Optional[Tuple[float, float, torch.Tensor]], List[Dict[str, object]]
     ]:
         self._last_e_A_views = None
+        self._last_a_views = None
         if parsed.A:
             if self.cfg.stage1_prompt_fusion:
                 e_v1 = self.extractor.encode_text([parsed.A])[0]
                 e_v2 = self.extractor.encode_text([f"a photo of {parsed.A}"])[0]
                 e_A = F.normalize(0.5 * e_v1.float() + 0.5 * e_v2.float(), dim=-1).to(e_v1.dtype)
                 self._last_e_A_views = (e_v1, e_v2)
+                if self.cfg.prompt_z_fusion or self.cfg.retrieval_rank_fusion:
+                    st_v1 = self.ref_bank.compute_cls_stats(parsed.A, e_v1, blend_mean_max=True)
+                    st_v2 = self.ref_bank.compute_cls_stats(
+                        f"a photo of {parsed.A}", e_v2, blend_mean_max=True
+                    )
+                    self._last_a_views = [(e_v1, st_v1), (e_v2, st_v2)]
             else:
                 e_A = self.extractor.encode_text([parsed.A])[0]
         else:
@@ -428,7 +437,7 @@ class MACEVRPipeline:
         if parsed.A:
             z_clamped = max(-5.0, float(z_a_cls))
             s_pos = float(0.20 * z_clamped)
-        elif self.cfg.neg_only_mode == "probit_reflect":
+        elif self.cfg.neg_only_mode in ("probit_reflect", "probit_reflect_centered"):
             z_reflected = max(-5.0, min(5.0, self.cfg.neg_only_z0 - probit_from_p(min_p_eff_all)))
             s_pos = float(0.20 * z_reflected)
         else:
@@ -732,7 +741,7 @@ class MACEVRPipeline:
             v_tot_t = (1.0 - prod_clean).clamp(min=0.0, max=1.0)
             if parsed.A:
                 s_pos_t = 0.20 * z_a_t.clamp(min=-5.0)
-            elif self.cfg.neg_only_mode == "probit_reflect":
+            elif self.cfg.neg_only_mode in ("probit_reflect", "probit_reflect_centered"):
                 p_cl = min_p_eff_all.double().clamp(min=1e-5, max=1.0 - 1e-5)
                 z_ev_t = (math.sqrt(2.0) * torch.special.erfinv(2.0 * (1.0 - p_cl) - 1.0)).float()
                 z_refl_t = (self.cfg.neg_only_z0 - z_ev_t).clamp(min=-5.0, max=5.0)
@@ -758,6 +767,45 @@ class MACEVRPipeline:
 
         return out_scores, out_vtots, out_pas, out_zas, out_min_ps
 
+    @staticmethod
+    def _average_ranks_desc(score_map: Dict[str, float]) -> Dict[str, float]:
+        """Compute tie-invariant 1-based average ranks (1 = highest score)."""
+        items = sorted(score_map.items(), key=lambda x: x[1], reverse=True)
+        ranks: Dict[str, float] = {}
+        i = 0
+        n = len(items)
+        while i < n:
+            j = i
+            while j + 1 < n and items[j + 1][1] == items[i][1]:
+                j += 1
+            avg_r = 0.5 * ((i + 1) + (j + 1))
+            for k in range(i, j + 1):
+                ranks[items[k][0]] = avg_r
+            i = j + 1
+        return ranks
+
+    @staticmethod
+    def _pool_frame_a_scores(a_vals: np.ndarray) -> float:
+        """Temporal affirmative pooling (0.5*mean + 0.5*top-1/3; collapses cleanly when T=1)."""
+        if a_vals.size == 0:
+            return 0.0
+        if a_vals.size == 1:
+            return float(a_vals[0])
+        k_top = min(int(a_vals.size), max(2, int(a_vals.size) // 3))
+        top_k_mean = float(np.mean(np.sort(a_vals)[-k_top:]))
+        return 0.5 * float(np.mean(a_vals)) + 0.5 * top_k_mean
+
+    def _compute_hybrid_bonus(self, z_a: float, z_ev_eff: Optional[float]) -> float:
+        if z_ev_eff is None or self.cfg.hybrid_absence_bonus <= 0.0:
+            return 0.0
+        gate_arg = (z_a - self.cfg.hybrid_gate_center) / max(self.cfg.hybrid_gate_scale, 1e-4)
+        g_a = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, gate_arg))))
+        absence_margin = max(
+            0.0,
+            min(1.0, (self.cfg.neg_only_z0 - z_ev_eff) / max(self.cfg.neg_only_z0, 1e-4)),
+        )
+        return float(self.cfg.hybrid_absence_bonus * g_a * absence_margin)
+
     def retrieve_videos(
         self,
         raw_query: str,
@@ -765,16 +813,33 @@ class MACEVRPipeline:
         mode: str = "forall",
         return_diagnostics: bool = False,
     ) -> Dict[str, object]:
-        """Full Stage 1 -> V_eval -> Stage 2 Video Retrieval + UNSATISFIABLE flag."""
+        """Full Stage 1 -> V_eval -> Stage 2 Video/Image Retrieval + UNSATISFIABLE flag."""
         parsed = self.decomposer.parse(raw_query)
         if parsed.is_taxonomic_conflict:
             return {"unsatisfiable": True, "reason": parsed.conflict_reason, "ranked_videos": []}
 
         e_A, a_stats, constraint_vecs = self._prepare_query_vectors(parsed)
+        has_two_views = bool(
+            parsed.A
+            and self.cfg.stage1_prompt_fusion
+            and self._last_a_views is not None
+            and len(self._last_a_views) == 2
+            and (self.cfg.prompt_z_fusion or self.cfg.retrieval_rank_fusion)
+        )
+        a_views_snap = self._last_a_views if has_two_views else None
+
         cls_all = [f.cls_feats for f in frames]
         lb_all = [f.lb_feat for f in frames]
+        # Avoid ephemeral list id() reuse collisions on small single-video/image MCQ calls;
+        # cache only gallery-sized batches (>16 frames) or entries pre-populated by callers.
         cache_key = (id(frames), len(frames))
-        prepacked = self._cls_pack_cache.get(cache_key)
+        prepacked = self._cls_pack_cache.get(cache_key) if len(frames) > 16 else None
+        if prepacked is not None and len(frames) > 16:
+            # Double-check first/last frame identity against list-id reuse across backbones/subsets
+            expected_sig = self._cls_pack_cache.get(("__sig__", cache_key))
+            cur_sig = (id(frames[0].cls_feats), id(frames[-1].cls_feats))
+            if expected_sig is not None and expected_sig != cur_sig:
+                prepacked = None
         if prepacked is None and len(frames) > 0:
             t_max = max(int(t.shape[0]) for t in cls_all)
             d_dim = int(cls_all[0].shape[-1])
@@ -786,33 +851,66 @@ class MACEVRPipeline:
                 padded[idx_t, :nt] = feat.to(dev, dtype=torch.float32)
                 mask[idx_t, :nt] = True
             prepacked = (padded, mask)
-            self._cls_pack_cache[cache_key] = prepacked
+            if len(frames) > 16:
+                self._cls_pack_cache[cache_key] = prepacked
+                self._cls_pack_cache[("__sig__", cache_key)] = (id(frames[0].cls_feats), id(frames[-1].cls_feats))
 
         s_a_cls, z_k_mat, s1_exists = stage1_rank_frames(
             cls_all, lb_all, parsed, e_A, constraint_vecs, self.cfg, prepacked_cls=prepacked
         )
+
+        # Optional per-view affirmative similarities for 2-view Z-fusion / rank fusion
+        s_a_v1: Optional[np.ndarray] = None
+        s_a_v2: Optional[np.ndarray] = None
+        if has_two_views and a_views_snap is not None:
+            e_v1, _ = a_views_snap[0]
+            e_v2, _ = a_views_snap[1]
+            s_a_v1, _, _ = stage1_rank_frames(
+                cls_all, None, parsed, e_v1, [], self.cfg, prepacked_cls=prepacked
+            )
+            s_a_v2, _, _ = stage1_rank_frames(
+                cls_all, None, parsed, e_v2, [], self.cfg, prepacked_cls=prepacked
+            )
 
         # Group frame indices by video_id
         vid_to_indices: Dict[str, List[int]] = {}
         for idx, f in enumerate(frames):
             vid_to_indices.setdefault(f.video_id, []).append(idx)
 
-        # Stage 1 video-level ranking (temporal mean + top-1/3 pooling for Retrieval stability)
+        # Stage 1 video/image-level ranking
         vid_s1_scores: List[Tuple[str, float]] = []
         vid_s1_pos_map: Dict[str, float] = {}
-        p_stage1 = np.maximum(0.0, z_k_mat.max(axis=1) - self.cfg.stage1_z_threshold) if z_k_mat.shape[1] > 0 else np.zeros(len(frames))
+        vid_z_v1: Dict[str, float] = {}
+        vid_z_v2: Dict[str, float] = {}
+        s1_v1_rank_map: Dict[str, float] = {}
+        s1_v2_rank_map: Dict[str, float] = {}
+        p_stage1 = (
+            np.maximum(0.0, z_k_mat.max(axis=1) - self.cfg.stage1_z_threshold)
+            if z_k_mat.shape[1] > 0
+            else np.zeros(len(frames), dtype=np.float32)
+        )
+
         for vid, idxs in vid_to_indices.items():
-            a_vals = s_a_cls[idxs]
-            k_top = min(len(a_vals), max(2, len(a_vals) // 3))
-            top_k_mean = float(np.mean(np.sort(a_vals)[-k_top:]))
-            s_vid_a = 0.5 * float(np.mean(a_vals)) + 0.5 * top_k_mean
+            s_vid_a = self._pool_frame_a_scores(s_a_cls[idxs])
             vid_s1_pos_map[vid] = s_vid_a
+            mean_p1 = float(np.mean(p_stage1[idxs]))
+
+            if has_two_views and a_views_snap is not None and s_a_v1 is not None and s_a_v2 is not None:
+                s_v1 = self._pool_frame_a_scores(s_a_v1[idxs])
+                s_v2 = self._pool_frame_a_scores(s_a_v2[idxs])
+                mu1, sig1, _ = a_views_snap[0][1]
+                mu2, sig2, _ = a_views_snap[1][1]
+                vid_z_v1[vid] = float((s_v1 - mu1) / sig1)
+                vid_z_v2[vid] = float((s_v2 - mu2) / sig2)
+                s1_v1_rank_map[vid] = float(s_v1 - self.cfg.alpha_steer * mean_p1)
+                s1_v2_rank_map[vid] = float(s_v2 - self.cfg.alpha_steer * mean_p1)
+
             if mode == "exists":
                 v_s1 = float(np.max(s1_exists[idxs]))
             else:
                 if parsed.A:
-                    v_s1 = float(s_vid_a - self.cfg.alpha_steer * float(np.mean(p_stage1[idxs])))
-                elif self.cfg.neg_only_mode == "probit_reflect" and z_k_mat.shape[1] > 0:
+                    v_s1 = float(s_vid_a - self.cfg.alpha_steer * mean_p1)
+                elif self.cfg.neg_only_mode in ("probit_reflect", "probit_reflect_centered") and z_k_mat.shape[1] > 0:
                     ev_k_list = []
                     for k_i in range(z_k_mat.shape[1]):
                         zk_vals = z_k_mat[idxs, k_i]
@@ -823,7 +921,28 @@ class MACEVRPipeline:
                     v_s1 = float(-np.max(z_k_mat[idxs])) if z_k_mat.shape[1] > 0 else 0.0
             vid_s1_scores.append((vid, v_s1))
 
-        vid_s1_scores.sort(key=lambda x: x[1], reverse=True)
+        if (
+            has_two_views
+            and self.cfg.retrieval_rank_fusion
+            and mode == "forall"
+            and len(vid_to_indices) > 1
+        ):
+            pi1_s1 = self._average_ranks_desc(s1_v1_rank_map)
+            pi2_s1 = self._average_ranks_desc(s1_v2_rank_map)
+            ordered_vids = sorted(
+                vid_to_indices.keys(),
+                key=lambda v: (
+                    0.5 * (pi1_s1[v] + pi2_s1[v]),
+                    -0.5 * (vid_z_v1[v] + vid_z_v2[v]),
+                ),
+            )
+            vid_s1_scores = [
+                (v, float(-0.5 * (pi1_s1[v] + pi2_s1[v]) + 1e-4 * 0.5 * (vid_z_v1[v] + vid_z_v2[v])))
+                for v in ordered_vids
+            ]
+        else:
+            vid_s1_scores.sort(key=lambda x: x[1], reverse=True)
+
         vid_s1_score_map = dict(vid_s1_scores)
         top_vids = [v for v, _ in vid_s1_scores[: self.cfg.top_m_videos]]
 
@@ -844,7 +963,6 @@ class MACEVRPipeline:
             vid_v_eval.append((vid, v_eval_idxs))
             flat_frame_idxs.extend(v_eval_idxs)
             if motion_scales is not None:
-                # Temporal Motion Proxy: static images/slideshows have ~0 frame-to-frame change
                 vid_f_idxs = sorted(vid_to_indices[vid], key=lambda idx_f: frames[idx_f].timestamp)
                 m_scale = 0.25
                 if len(vid_f_idxs) >= 2:
@@ -869,12 +987,16 @@ class MACEVRPipeline:
             e_A,
             a_stats,
             constraint_vecs,
+            batch_size=self.cfg.stage2_batch_size,
             motion_scale_per_frame=motion_scales,
         )
 
-        ranked_videos = []
+        ranked_videos: List[Tuple[str, float]] = []
+        s2_v1_map: Dict[str, float] = {}
+        s2_v2_map: Dict[str, float] = {}
         pool_p_a, pool_z_a, pool_v_max = [], [], []
         vid_diag: Dict[str, Dict[str, object]] = {}
+        w_v = min(1.0, max(0.0, float(self.cfg.forall_v_max_weight)))
         offset = 0
         for vid, v_eval_idxs in vid_v_eval:
             cnt = len(v_eval_idxs)
@@ -886,62 +1008,81 @@ class MACEVRPipeline:
             offset += cnt
 
             s_pos_list = [sc + self.cfg.lambda_penalty * vt for sc, vt in zip(sc_slice, v_tot_list)]
+            v_max_vid = max(v_tot_list)
+            v_sorted_top2 = sorted(v_tot_list, reverse=True)[:2]
+            v_agg_vid = (
+                w_v * v_sorted_top2[0] + (1.0 - w_v) * v_sorted_top2[1]
+                if len(v_sorted_top2) >= 2
+                else v_max_vid
+            )
 
             z_a_vid: Optional[float] = None
             s_vid_pos_override: Optional[float] = None
             if parsed.A and a_stats is not None and mode == "forall":
-                mu_a, sig_a, _ = a_stats
-                z_a_vid = max(-5.0, float((vid_s1_pos_map[vid] - mu_a) / sig_a))
+                if has_two_views and self.cfg.prompt_z_fusion and vid in vid_z_v1:
+                    z_a_vid = max(-5.0, float(0.5 * (vid_z_v1[vid] + vid_z_v2[vid])))
+                else:
+                    mu_a, sig_a, _ = a_stats
+                    z_a_vid = max(-5.0, float((vid_s1_pos_map[vid] - mu_a) / sig_a))
                 s_vid_pos_override = float(0.20 * z_a_vid)
 
             z_ev_vid: Optional[float] = None
+            z_ev_eff: Optional[float] = None
             s_neg_only_override: Optional[float] = None
             hybrid_bonus = 0.0
             if mode == "forall" and parsed.constraints and min_p_slice:
                 z_ev_list = [probit_from_p(p) for p in min_p_slice]
                 top2_ev = sorted(z_ev_list, reverse=True)[:2]
                 z_ev_vid = 0.5 * (sum(top2_ev) / len(top2_ev)) + 0.5 * (sum(z_ev_list) / len(z_ev_list))
+                if self.cfg.neg_only_mode == "probit_reflect_centered":
+                    z_ev_eff = z_ev_vid - expected_top2_mean_blend_null(len(z_ev_list))
+                else:
+                    z_ev_eff = z_ev_vid
 
-                if (not parsed.A) and self.cfg.neg_only_mode == "probit_reflect":
-                    z_reflected = max(-5.0, min(5.0, self.cfg.neg_only_z0 - z_ev_vid))
+                if (not parsed.A) and self.cfg.neg_only_mode in ("probit_reflect", "probit_reflect_centered"):
+                    z_reflected = max(-5.0, min(5.0, self.cfg.neg_only_z0 - z_ev_eff))
                     s_neg_only_override = float(0.20 * z_reflected)
-                elif parsed.A and self.cfg.hybrid_absence_bonus > 0.0 and z_a_vid is not None:
-                    gate_arg = (z_a_vid - self.cfg.hybrid_gate_center) / max(self.cfg.hybrid_gate_scale, 1e-4)
-                    g_a = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, gate_arg))))
-                    absence_margin = max(
-                        0.0,
-                        min(1.0, (self.cfg.neg_only_z0 - z_ev_vid) / max(self.cfg.neg_only_z0, 1e-4)),
-                    )
-                    hybrid_bonus = float(self.cfg.hybrid_absence_bonus * g_a * absence_margin)
+                elif parsed.A and z_a_vid is not None:
+                    hybrid_bonus = self._compute_hybrid_bonus(z_a_vid, z_ev_eff)
 
-            vid_score = aggregate_video_score(
-                s_pos_list,
-                v_tot_list,
-                bool(parsed.A),
-                mode=mode,
-                lambda_penalty=self.cfg.lambda_penalty,
-                s_vid_pos_override=s_vid_pos_override,
-                forall_v_max_weight=self.cfg.forall_v_max_weight,
-                s_neg_only_override=s_neg_only_override,
-                hybrid_bonus=hybrid_bonus,
-            )
+            if (
+                has_two_views
+                and self.cfg.retrieval_rank_fusion
+                and mode == "forall"
+                and vid in vid_z_v1
+            ):
+                z1_c = max(-5.0, float(vid_z_v1[vid]))
+                z2_c = max(-5.0, float(vid_z_v2[vid]))
+                b1 = self._compute_hybrid_bonus(z1_c, z_ev_eff) if parsed.constraints else 0.0
+                b2 = self._compute_hybrid_bonus(z2_c, z_ev_eff) if parsed.constraints else 0.0
+                sc1 = float(0.20 * z1_c + b1 - self.cfg.lambda_penalty * v_agg_vid)
+                sc2 = float(0.20 * z2_c + b2 - self.cfg.lambda_penalty * v_agg_vid)
+                s2_v1_map[vid] = sc1
+                s2_v2_map[vid] = sc2
+                vid_score = 0.5 * (sc1 + sc2)
+            else:
+                vid_score = aggregate_video_score(
+                    s_pos_list,
+                    v_tot_list,
+                    bool(parsed.A),
+                    mode=mode,
+                    lambda_penalty=self.cfg.lambda_penalty,
+                    s_vid_pos_override=s_vid_pos_override,
+                    forall_v_max_weight=self.cfg.forall_v_max_weight,
+                    s_neg_only_override=s_neg_only_override,
+                    hybrid_bonus=hybrid_bonus,
+                )
+
             ranked_videos.append((vid, vid_score))
-            v_max_vid = max(v_tot_list)
             pool_p_a.append(min(p_a_list))
             pool_z_a.append(max(z_a_list))
             pool_v_max.append(v_max_vid)
 
             if return_diagnostics:
-                v_sorted_top2 = sorted(v_tot_list, reverse=True)[:2]
-                w_v = min(1.0, max(0.0, float(self.cfg.forall_v_max_weight)))
-                v_agg_vid = (
-                    w_v * v_sorted_top2[0] + (1.0 - w_v) * v_sorted_top2[1]
-                    if len(v_sorted_top2) >= 2
-                    else v_max_vid
-                )
                 vid_diag[vid] = {
                     "z_a_vid": z_a_vid,
                     "z_ev_vid": z_ev_vid,
+                    "z_ev_eff": z_ev_eff,
                     "v_max": v_max_vid,
                     "v_sorted": v_sorted_top2,
                     "v_agg": v_agg_vid,
@@ -950,7 +1091,28 @@ class MACEVRPipeline:
                     "s_stage2": vid_score,
                 }
 
-        ranked_videos.sort(key=lambda x: x[1], reverse=True)
+        if (
+            has_two_views
+            and self.cfg.retrieval_rank_fusion
+            and mode == "forall"
+            and len(vid_to_indices) > 1
+            and s2_v1_map
+        ):
+            pi1_s2 = self._average_ranks_desc(s2_v1_map)
+            pi2_s2 = self._average_ranks_desc(s2_v2_map)
+            fused_list: List[Tuple[str, float]] = []
+            for vid, _ in ranked_videos:
+                fused_sc = float(
+                    -0.5 * (pi1_s2[vid] + pi2_s2[vid])
+                    + 1e-4 * (0.5 * (s2_v1_map[vid] + s2_v2_map[vid]))
+                )
+                fused_list.append((vid, fused_sc))
+                if return_diagnostics and vid in vid_diag:
+                    vid_diag[vid]["s_stage2"] = fused_sc
+            ranked_videos = sorted(fused_list, key=lambda x: x[1], reverse=True)
+        else:
+            ranked_videos.sort(key=lambda x: x[1], reverse=True)
+
         unsat = check_unsatisfiable(bool(parsed.A), pool_p_a, pool_z_a, pool_v_max, self.cfg)
         out_dict: Dict[str, object] = {
             "unsatisfiable": unsat,
@@ -961,3 +1123,143 @@ class MACEVRPipeline:
         if return_diagnostics:
             out_dict["vid_diag"] = vid_diag
         return out_dict
+
+    def score_mcq_options(
+        self,
+        options: List[str],
+        video_frames: List[FrameItem],
+        mcq_mode: str = "independent",
+        conditioned_scope: str = "all_options",
+    ) -> Dict[str, object]:
+        """
+        Official dual-mode MCQ scorer working identically for video (T=4/12/16) and static image (T=1).
+          - mcq_mode='independent': strictly pool-independent scoring (one option at a time).
+          - mcq_mode='conditioned': open-vocab candidate-conditioned alignment across the option pool
+            using zero-centered z_ev_eff (falls back cleanly to independent if <2 concepts or std<=1e-6).
+        """
+        independent_scores: List[float] = []
+        option_diags: List[Dict[str, object]] = []
+        vid_id = video_frames[0].video_id if video_frames else ""
+
+        for q_str in options:
+            res = self.retrieve_videos(q_str, video_frames, mode="forall", return_diagnostics=True)
+            sc = float(res["ranked_videos"][0][1]) if res.get("ranked_videos") else -1e4
+            parsed = res.get("parsed")
+            vd = (res.get("vid_diag") or {}).get(vid_id, {})
+            is_conflict = bool(res.get("unsatisfiable") and parsed is None)
+            independent_scores.append(sc)
+            option_diags.append({
+                "q": q_str,
+                "score": sc,
+                "parsed": parsed,
+                "conflict": is_conflict,
+                "has_a": bool(parsed is not None and str(parsed.A).strip()),
+                "has_c": bool(parsed is not None and len(parsed.constraints) > 0),
+                "z_a_vid": vd.get("z_a_vid"),
+                "z_ev_vid": vd.get("z_ev_vid"),
+                "z_ev_eff": vd.get("z_ev_eff"),
+                "v_agg": vd.get("v_agg", 0.0),
+                "v_sorted": vd.get("v_sorted", []),
+            })
+
+        if mcq_mode != "conditioned" or not video_frames:
+            return {
+                "scores": list(independent_scores),
+                "independent_scores": list(independent_scores),
+                "mcq_mode": mcq_mode,
+                "conditioned_scope": conditioned_scope,
+                "used_fallback": False,
+                "option_diags": option_diags,
+            }
+
+        idxs_v = list(range(len(video_frames)))
+        concept_z_lists: Dict[str, List[float]] = {}
+        opt_pos_keys: List[List[str]] = []
+        opt_neg_keys: List[List[str]] = []
+        local_b_cache: Dict[str, float] = {}
+
+        for od in option_diags:
+            p_keys: List[str] = []
+            n_keys: List[str] = []
+            parsed_opt = od["parsed"]
+            if not od["conflict"] and parsed_opt is not None:
+                if od["has_a"] and od["z_a_vid"] is not None:
+                    ck = f"pos::{parsed_opt.A.strip().lower()}"
+                    p_keys.append(ck)
+                    concept_z_lists.setdefault(ck, []).append(float(od["z_a_vid"]))
+
+                for c_obj in parsed_opt.constraints:
+                    bk_low = c_obj.B_k.strip().lower()
+                    ck = f"neg::{bk_low}"
+                    n_keys.append(ck)
+                    if bk_low in local_b_cache:
+                        z_ev_c = local_b_cache[bk_low]
+                    else:
+                        p_single = ParsedQuery(raw_query=f"No {c_obj.B_k}", A="", constraints=[c_obj])
+                        _, _, c_vecs = self._prepare_query_vectors(p_single)
+                        _, _, _, _, mp = self.score_frames_stage2_batch_detailed(
+                            idxs_v,
+                            video_frames,
+                            p_single,
+                            None,
+                            None,
+                            c_vecs,
+                            batch_size=self.cfg.stage2_batch_size,
+                        )
+                        if mp:
+                            zevs = [probit_from_p(p) for p in mp]
+                            top2 = sorted(zevs, reverse=True)[:2]
+                            z_raw = 0.5 * (sum(top2) / len(top2)) + 0.5 * (sum(zevs) / len(zevs))
+                            if self.cfg.neg_only_mode == "probit_reflect_centered":
+                                z_ev_c = z_raw - expected_top2_mean_blend_null(len(zevs))
+                            else:
+                                z_ev_c = z_raw
+                        else:
+                            z_ev_c = 0.0
+                        local_b_cache[bk_low] = z_ev_c
+                    concept_z_lists.setdefault(ck, []).append(float(z_ev_c))
+
+            opt_pos_keys.append(p_keys)
+            opt_neg_keys.append(n_keys)
+
+        concept_z = {k: sum(vs) / len(vs) for k, vs in concept_z_lists.items()}
+        used_fallback = False
+        if len(concept_z) < 2:
+            used_fallback = True
+            cond_scores = list(independent_scores)
+        else:
+            h = sum(concept_z.values()) / len(concept_z)
+            c_scores: List[float] = []
+            for p_keys, n_keys in zip(opt_pos_keys, opt_neg_keys):
+                denom = len(p_keys) + len(n_keys)
+                if denom == 0:
+                    c_scores.append(0.0)
+                else:
+                    num = sum(concept_z[k] - h for k in p_keys) + sum(h - concept_z[k] for k in n_keys)
+                    c_scores.append(num / denom)
+            c_arr = np.asarray(c_scores, dtype=np.float64)
+            b_arr = np.asarray(independent_scores, dtype=np.float64)
+            sig_c = float(c_arr.std())
+            sig_b = float(b_arr.std())
+            if sig_c <= 1e-6 or sig_b <= 1e-6:
+                used_fallback = True
+                cond_scores = list(independent_scores)
+            else:
+                z_c = (c_arr - float(c_arr.mean())) / sig_c
+                c_std = float(b_arr.mean()) + sig_b * z_c
+                if conditioned_scope == "neg_only":
+                    cond_scores = [
+                        float(c_std[k]) if (not option_diags[k]["has_a"] and option_diags[k]["has_c"]) else independent_scores[k]
+                        for k in range(len(options))
+                    ]
+                else:
+                    cond_scores = [float(x) for x in c_std]
+
+        return {
+            "scores": cond_scores,
+            "independent_scores": list(independent_scores),
+            "mcq_mode": mcq_mode,
+            "conditioned_scope": conditioned_scope,
+            "used_fallback": used_fallback,
+            "option_diags": option_diags,
+        }

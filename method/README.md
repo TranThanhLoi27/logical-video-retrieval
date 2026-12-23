@@ -1,20 +1,23 @@
 # MACE-VR 2.0-Frame (`method/`)
 
-Triển khai đầy đủ kiến trúc **`MACE-VR 2.0-Frame (v21+)`** đã được kiểm toán qua 21 vòng phản biện và tối ưu cho **GPU 8GB** (đỉnh VRAM $\le 1.6\text{ GB}$).
+Training-free implementation of **`MACE-VR v16_final`** (`vitb16_v16_final_balanced`, `0` trained CLIP parameters, consumer GPU `<= 8 GB`). Canonical `MACEConfig()` defaults remain backward-compatible with `v15`; use `MACEConfig.v16_final()` for the official `v16_final` configuration.
 
-## Cấu trúc Thư mục
-* `config.py`: Siêu tham số chốt (`tau_p = 0.08`, `alpha_steer = 0.03`, `lambda = 1.5`, `N_ref = 2,000`, `chunk = 500`, `M = 200`, `M_vid = 50`, `V_eval = 10`).
-* `method1_decomposer.py`: `Method 1` (`Qwen2.5-3B-Instruct` 4-shot hoặc GGUF CPU + Khử phủ định kép + WSD Taxonomic Guard + Post-Parse Repair).
-* `tiling_voronoi.py`: Multi-Tile ($0\%$ crop, chồng lấn $\ge 22.0\%$) và phân hoạch Voronoi theo tâm tile.
-* `clearclip_extractor.py`: Phẫu thuật `ClearCLIP ViT-B/16` (bỏ Residual + FFN, dùng $QQ^\top$, giữ `out_proj`, `ln_post`, `proj`) + `[CLS]` gốc.
-* `calibration_bank.py`: `RefBank` lượng tử hóa `int8` kèm per-vector `fp16` scale, chunking `500` frame, lọc âm caption + WordNet + loại top `5%` `[CLS]`.
-* `spatial_grounding.py`: Chuẩn hóa per-patch (`med/MAD`), `2-step 4-Neighbor Soft Max-Dilation (0.75)`, lưới `1x1` thô, và Fallback 2 nhánh (cận cảnh vs vắng mặt).
-* `scoring_pipeline.py`: Stage 1 Z-score, Round-robin `V_eval`, `scope_k` (`static_frame`, `micro_temporal`, `hybrid_AND`, `hybrid_OR`), `Floor-Adjusted Squared Hinge`, `Noisy-OR`, `S_exists` / `S_forall`, Temporal NMS, và `UNSATISFIABLE`.
-* `pipeline.py`: Giao diện `MACEVRPipeline` đầu–cuối.
-* `scripts/preparse_queries.py`, `scripts/build_msrvtt_refbank.py`, `scripts/eval_negbench_msrvtt.py`: Các CLI để tách câu truy vấn offline, dựng `RefBank`, và đánh giá trên `NegBench MSR-VTT`.
-* `tests/test_method.py`: Bộ kiểm thử đơn vị xác minh toàn bộ công thức toán học.
+## Module Layout
+* `config.py`: `MACEConfig()` (`v15` defaults) and `MACEConfig.v16_final()` (`tau_p=0.035`, `lambda_penalty=0.45`, `forall_v_max_weight=0.35`, `neg_only_mode="probit_reflect_centered"`, `neg_only_z0=2.0`, `hybrid_absence_bonus=0.08`, `alpha_steer=0.0`, `dual_scale_mode="geom_mean"`, `N_ref=2,000`, `chunk=500`, `top_m_videos=200`, `v_eval_per_video=12`).
+* `method1_decomposer.py`: `Method 1` (`Qwen/Qwen2.5-3B-Instruct` 4-shot or local GGUF CPU `n_ctx=2048` + double-negation folding + WordNet WSD Taxonomic Guard + post-parse repair).
+* `tiling_voronoi.py`: Zero-crop Multi-Tile windowing (`>= 22.0%` overlap) and exact Voronoi patch ownership.
+* `clearclip_extractor.py`: Frozen `ClearCLIP` surgery (`ViT-B/32` `7x7`, `ViT-B/16` `14x14`, `ViT-L/14` `16x16`; dynamic `embed_dim`) dropping Residual + FFN, using $QQ^\top$ attention while keeping `out_proj`, `ln_post`, and `proj`.
+* `calibration_bank.py`: Zero-leakage `int8 + fp16`-scale `RefBank` (`chunk=500`, caption + WordNet negative filtering + top `5%` `[CLS]` outlier trimming).
+* `spatial_grounding.py`: Per-patch `med/MAD` anchor normalization (`single_mad_eps=True`), 2-step 4-neighbor soft max-dilation (`0.75`), `NACLIP 3x3` smoothing, and two-branch fallback.
+* `scoring_pipeline.py`: Stage-1 Z-score retrieval (with static fallback when LanguageBind is absent), `probit_from_p`, Blom order-statistic null mean `expected_top2_mean_blend_null`, `combine_dual_scale_p` (`geom_mean` default), Floor-Adjusted Squared Hinge, Noisy-OR, video/image aggregation, Temporal NMS, and `UNSATISFIABLE` gating.
+* `pipeline.py`: End-to-end `MACEVRPipeline` with Auto-Context Orthogonalization (`e_b ⊥ e_A`), 2-view RefBank Z-score fusion, 2-view Stage-2 mean rank fusion, and official dual-mode `score_mcq_options()` (`independent` & `conditioned`).
+* `scripts/`: `preparse_queries.py`, `build_msrvtt_refbank.py`, `build_coco_refbank.py`, `eval_negbench_msrvtt.py`, `run_v16_overnight_eval.py`, `run_v16_final_eval.py`, `run_v16_coco_eval.py`.
+* `tests/test_method.py`: Unit test suite (`22/22` passing).
 
-## Chạy Kiểm thử Đơn vị (Unit Tests)
+## Run Unit Tests
 ```powershell
 python -m unittest method/tests/test_method.py -v
 ```
+
+## Full Verified Results
+See [`../experiments/reports/v16_final/REPORT.md`](../experiments/reports/v16_final/REPORT.md) and [`../experiments/EXPERIMENT_LEDGER.md`](../experiments/EXPERIMENT_LEDGER.md).
