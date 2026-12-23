@@ -1,0 +1,21 @@
+{
+  "run_id": "v16_final",
+  "milestone": "MACE-VR v16_final (Frozen Milestone)",
+  "official_selected_config": "vitb16_v16_final_balanced",
+  "git_commit_sha": "0321ef032fda7259c8188082fd3bb36547554cf7",
+  "git_dirty": false,
+  "method_bundle_sha256": "34d6a1737dbf5ac7e9738f3fdb5e3b16933928d7ed4b35f5984422d096821ace",
+  "sub_runs": {
+    "msrvtt": "../v16_final_msrvtt/summary.json",
+    "msrvtt_per_query_hits": "../v16_final_msrvtt/per_query_hits.json",
+    "coco": "../v16_final_coco/summary.json",
+    "coco_refbank_summary": "../v16_final_coco/coco_refbank_summary.json",
+    "coco_per_query_hits": "../v16_final_coco/per_query_hits.json"
+  },
+  "deferred_to_v17": [
+    "ViT-L/14 (16x16x768) due to T4 14.56 GiB VRAM OOM in calibration_bank.py:compute_patch_frame_max_null (dequantize_int8)",
+    "Global-scope H_k guard (rel_k == 'global')",
+    "Decomposer post-processing regex and WordNet figurative-sense guard to remove 0.52% COCO false UNSAT",
+    "Public retrieve_frames() API using temporal_nms + False-Hybrid / True-UNSAT stress tests"
+  ]
+}

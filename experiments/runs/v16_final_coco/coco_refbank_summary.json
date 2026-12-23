@@ -1,0 +1,29 @@
+{
+  "excluded_val2017_count": 5000,
+  "seed": 42,
+  "num_clips_requested": 2000,
+  "refbanks": {
+    "coco_refbank_vitb32.pt": {
+      "file": "coco_refbank_vitb32.pt",
+      "clip_model_name": "ViT-B-32",
+      "patch_grid_size": 7,
+      "embed_dim": 512,
+      "num_clips": 2000,
+      "size_mb": 147.612,
+      "sha256": "2ec053d0f67e120b1921d4993a129f926a9049643698d3c5f97553a5a149ce86",
+      "has_real_captions": true,
+      "zero_leakage_verified": true
+    },
+    "coco_refbank_vitb16.pt": {
+      "file": "coco_refbank_vitb16.pt",
+      "clip_model_name": "ViT-B-16",
+      "patch_grid_size": 14,
+      "embed_dim": 512,
+      "num_clips": 2000,
+      "size_mb": 579.9584,
+      "sha256": "6426a58b7ba674e22134581b40783ea028e0b2583ad0f45ab8d4f7bbde621af2",
+      "has_real_captions": true,
+      "zero_leakage_verified": true
+    }
+  }
+}

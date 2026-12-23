@@ -147,3 +147,22 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [ ] `docs/CITATIONS_REGISTRY.md` (N/A)
   - [x] `KAGGLE_WORKFLOW.md`
 - **Next Step:** Open PR closing Issue `#7` (KEEP OPEN until both Kaggle runs complete), confirm green CI, upload `mace-vr-method-code` + `mace-vr-coco-cache`, and launch MSR-VTT & COCO kernels.
+
+## Entry #7 — 2026-12-23 | `[DOCS-SYNC]` `[INFRA-OPS]`
+- **Objective:** Freeze the verified `MACE-VR v16_final` milestone (`commit 0321ef032fda7259c8188082fd3bb36547554cf7`, `dirty=False`) without altering `method/*.py` code: archive MSR-VTT and COCO 2017 JSON/MD outputs, publish `REPORT.md` and `TA_SLIDE_BRIEF.md`, overwrite root `README.md` evaluation section with concise verified tables, sync `method/README.md`, `report.md`, and `experiments/EXPERIMENT_LEDGER.md`, verify `22/22` tests + CI, and Squash & Merge PR `#8` into `main`.
+- **Exact File Diffs:**
+  - `method/*.py`: ZERO modifications (milestone freeze preserves exact evaluated `0321ef0` codebase).
+  - `experiments/runs/v16_final/manifest.json`, `experiments/runs/v16_final_msrvtt/*`, `experiments/runs/v16_final_coco/*` (new): Archived compact verified JSON/MD results and `per_query_hits.json` (zero `.pt`/`.log`/raw binaries).
+  - `experiments/reports/v16_final/REPORT.md` & `experiments/reports/v16_final/TA_SLIDE_BRIEF.md` (new): Publication-grade report and 10-slide TA brief + Top 8 Q&A, documenting honest framing (Geometric-Mean Dual-Scale Agreement, `C_keep` vs Auto-Context Orthogonalization, COCO `Conditioned` Donor effect, `ViT-L/14` T4 OOM deferral, and `v17` roadmap).
+  - `experiments/EXPERIMENT_LEDGER.md`: Added Section 2c recording all locked `v16_final` MSR-VTT and COCO 2017 runs.
+  - `README.md`, `method/README.md`, `report.md`: Removed stale `tau_p=0.08`, `lambda=1.5`, `Qwen2.5-1.5B`, and `"Fisher Dual-Scale"` references and updated root `README.md` with verified SOTA & scientific rigor tables.
+- **Verification Results:**
+  - `unittest` (`22/22`), `scripts/audit_repo_consistency.py` (`0` violations), and Markdown relative-link check: Verified prior to commit & merge.
+- **Sync Status:**
+  - [x] `README.md`
+  - [x] `experiments/EXPERIMENT_LEDGER.md`
+  - [x] `method/README.md`
+  - [x] `report.md`
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation edits)
+  - [x] `KAGGLE_WORKFLOW.md`
+- **Next Step:** Merge PR `#8` into `main` via Squash & Merge, sync local `main`, and handle stale/conflicting PR `#5` (`exp/coco-v15-eval`) transparently without silently discarding unique work.
