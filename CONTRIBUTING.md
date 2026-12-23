@@ -53,3 +53,12 @@ Repository admins should enable the following settings under **Settings → Bran
   - `unit-tests-cpu`
 - [x] **Block force pushes**
 - [x] **Block deletions**
+
+---
+
+## 3. Mandatory Experiment Reporting & Reusability Standard
+
+Before merging any `[EXP]` or version-upgrade PR, ensure all three tiers from [`AGENTS.md`](AGENTS.md#10-mandatory-experiment-reporting--reusability-rule-three-tier-architecture) are committed and passing `python scripts/audit_repo_consistency.py`:
+1. Compact raw JSON outputs (and `per_query_hits.json` when available, `< 5 MB` each) archived in `experiments/runs/<run_id>/`.
+2. Standardized 6-section English report saved at `experiments/reports/<run_id>/REPORT.md` with a 40-char `git_commit_sha`.
+3. Master ledger updated in `experiments/EXPERIMENT_LEDGER.md` linking both the report and the raw run directory.

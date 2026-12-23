@@ -325,6 +325,28 @@ def pull_cache() -> None:
             shutil.rmtree(PULL_TMP)
 
 
+def pull_results(out_dir_name: str = "kaggle_results_v16") -> None:
+    """Pull lightweight Kaggle evaluation outputs (e.g. v16_overnight/) without touching datasets/."""
+    dst = REPO_ROOT / out_dir_name
+    dst.mkdir(parents=True, exist_ok=True)
+    kernel_id = get_kernel_id()
+    print(f"Pulling evaluation outputs from {kernel_id} into {dst}...", flush=True)
+    subprocess.run(["kaggle", "kernels", "output", kernel_id, "-p", str(dst)], check=True)
+    kept = []
+    for p in sorted(dst.rglob("*")):
+        if not p.is_file():
+            continue
+        if p.suffix.lower() in {".mp4", ".zip"}:
+            print(f"[REJECTED] Removing forbidden raw artifact: {p.relative_to(dst)}", flush=True)
+            p.unlink(missing_ok=True)
+            continue
+        kb = p.stat().st_size / 1024.0
+        kept.append((p.relative_to(dst).as_posix(), kb))
+    print(f"\n=== PULLED RESULTS ({len(kept)} files in {out_dir_name}/) ===")
+    for rel, kb in kept:
+        print(f"  [OK] {rel} ({kb:.1f} KB)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Manage MACE-VR Kaggle bundle and cache sync.")
     parser.add_argument("--dry-run", action="store_true", help="Report canonical method/ bundle and provenance.")
@@ -332,6 +354,8 @@ def main() -> None:
     parser.add_argument("--push", action="store_true", help="Push Kaggle kernel.")
     parser.add_argument("--status", action="store_true", help="Check Kaggle kernel status.")
     parser.add_argument("--pull-cache", action="store_true", help="Pull & verify preprocessed mace_cache locally.")
+    parser.add_argument("--pull-results", action="store_true", help="Pull lightweight v16_overnight outputs locally.")
+    parser.add_argument("--out-dir", type=str, default="kaggle_results_v16", help="Target directory for --pull-results.")
     args = parser.parse_args()
 
     if args.upload_dataset:
@@ -345,6 +369,9 @@ def main() -> None:
         return
     if args.pull_cache:
         pull_cache()
+        return
+    if args.pull_results:
+        pull_results(args.out_dir)
         return
     dry_run_report()
 

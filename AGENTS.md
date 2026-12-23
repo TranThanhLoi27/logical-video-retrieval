@@ -119,3 +119,25 @@ Before closing any session, run:
 python scripts/audit_repo_consistency.py
 ```
 Exit code `0` (0 violations) is required prior to handoff.
+
+---
+
+## 10. Mandatory Experiment Reporting & Reusability Rule (Three-Tier Architecture)
+
+Every completed Kaggle evaluation or version upgrade MUST follow the **Three-Tier Immutable Experiment Architecture** so future versions can compute exact paired 95% bootstrap CIs and cross-version comparison tables **without ever re-running old versions**:
+
+1. **Tier 1 — Raw Machine-Readable Artifacts (`experiments/runs/<run_id>/`):**
+   - Archive compact JSON outputs (`summary.json` / `overnight_summary.json`, per-config JSONs, `summary_table.md`, and whenever available `per_query_hits.json` storing per-query ranks/correctness arrays `< 500 KB`; all files `< 5 MB`).
+   - Treat archived run files as **immutable** once merged to `main`.
+2. **Tier 2 — Standardized Version Report (`experiments/reports/<run_id>/REPORT.md`):**
+   - Write a complete, self-contained English technical report containing **all 6 mandatory sections**:
+     1. `## 1. Provenance & Reproducibility Metadata` (Run ID, UTC timestamps, 40-char `git_commit_sha`, `git_dirty`, `method_bundle_sha256`, Kaggle kernel & version, frozen cache dataset slug, hardware/elapsed time)
+     2. `## 2. Executive Summary & Hypothesis Verdicts` (`PASS` / `REJECT` / `REFINE` per isolated hypothesis)
+     3. `## 3. Exact Reproduction Protocol` (exact `git checkout`, CLI command, config overrides)
+     4. `## 4. Standardized Evaluation Tables` (Pool-Independent Retrieval S1 & S2 `R@1/5/10/50/100/200`, `UNSAT%`, Headroom, Counterfactual check, MCQ Original & 24-Permutation Mean with `Pos / Hybrid / Neg`, paired 95% bootstrap CIs, Sensitivity Sweeps, and a strictly separated `[CANDIDATE-CONDITIONED DIAGNOSTIC]` section whenever run)
+     5. `## 5. Mathematical Diagnosis & Root-Cause Analysis`
+     6. `## 6. Reusable Decisions & Next-Version Blueprint` (`KEEP / DROP / REFINE` table)
+3. **Tier 3 — Master Ledger (`experiments/EXPERIMENT_LEDGER.md`):**
+   - Every non-legacy experiment row MUST link directly to both `experiments/reports/<run_id>/REPORT.md` and `experiments/runs/<run_id>/`.
+
+Automated enforcement runs in `scripts/audit_repo_consistency.py` on every commit and PR CI run.

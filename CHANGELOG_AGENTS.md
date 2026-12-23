@@ -77,3 +77,48 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation changes)
   - [x] `KAGGLE_WORKFLOW.md`
 - **Next Step:** Open PR closing Issue `#1`, confirm `governance-and-hygiene` and `unit-tests-cpu` pass, Squash & Merge into `main`, then proceed to controlled Kaggle `mode=eval` experiments in a separate `[EXP]` issue.
+
+## Entry #4 — 2026-12-22 | `[ALGO-CHANGE]` `[BUGFIX]` `[INFRA-OPS]`
+- **Objective:** Implement backward-compatible `MACE-VR v16` control flags and scoring upgrades (Issue `#3`) preserving exact `v15` defaults byte-for-byte, add 5 focused `v16` unit tests, build the crash-proof 7-config overnight Kaggle evaluation runner (`method/scripts/run_v16_overnight_eval.py`), and launch `thangtran07/mace-vr-negbench-msrvtt` using frozen `thangtran07/mace-vr-msrvtt-cache`.
+- **Exact File Diffs:**
+  - `method/config.py`: Added 10 `v16` control flags to `MACEConfig` defaulting to canonical `v15` (`stage1_lb_static_fallback`, `stage1_prompt_fusion`, `single_mad_eps`, `dual_scale_mode`, `forall_v_max_weight`, `neg_only_mode`, `neg_only_z0`, `hybrid_absence_bonus`, `hybrid_gate_center`, `hybrid_gate_scale`).
+  - `method/scoring_pipeline.py`: Added `stage1_lb_static_fallback` static CLIP fallback when LanguageBind is absent (fixes `-1e4` sentinel bug), `probit_from_p`, `combine_dual_scale_p` / `combine_dual_scale_p_batch` (`geom_mean`, exact chi-square df=4 `fisher`, `patch_only`), updated `compute_constraint_violation` default `tau_p=0.030`, and extended `aggregate_video_score` with `forall_v_max_weight`, `s_neg_only_override`, and `hybrid_bonus`.
+  - `method/calibration_bank.py`: Added `add_eps=True` parameter and cache-key flag to `compute_patch_anchor_stats` so `single_mad_eps=True` applies `mad_eps` exactly once.
+  - `method/method1_decomposer.py`: Raised GGUF `n_ctx` from `1024` to `2048` and included `FEW_SHOT_MESSAGES` in the GGUF chat prompt for HF parity.
+  - `method/pipeline.py`: Wired Stage-1 2-view prompt ensemble (`"x"` + `"a photo of x"` with stored `_last_e_A_views`), fixed per-frame `has_lb_vec` masking in batched Stage 2, added `score_frames_stage2_batch_detailed` returning `min_p_eff_all`, unified `combine_dual_scale_p` across single-frame and batched paths, added `probit_reflect` pure-negation scoring and sigmoid-gated `hybrid_absence_bonus`, and added optional `return_diagnostics=False` on `retrieve_videos`.
+  - `method/tests/test_method.py`: Retained all 12 canonical tests and added 5 focused `v16` unit tests (`test_v16_stage1_lb_static_fallback`, `test_v16_probit_reflect_monotonic_and_scale`, `test_v16_fisher_dual_scale_exact`, `test_v16_hybrid_sigmoid_bonus_and_forall_weight`, `test_v16_single_frame_batch_equivalence`).
+  - `method/scripts/run_v16_overnight_eval.py` (new): Controlled 7-config overnight matrix (`v15_canonical`, `v16_s1_bugfix`, `v16_s2_prompt` + Stage-1 diagnostic sub-table, `v16_s3_neg_reflect`, `v16_s4_stage2_cal` + counterfactual 200-video check, `v16_s4b_fisher`, and separate `[CANDIDATE-CONDITIONED DIAGNOSTIC — NOT POOL-INDEPENDENT]` `v16_s5_mcq_cond_diag`) with single-pass `int8` feature extraction, per-config disk flush, exact 24-permutation MCQ accuracy, 10,000-resample paired bootstrap 95% CIs, and fast cached MCQ sensitivity sweep.
+  - `kaggle_bundle/kernel/run_mace_vr.py`: Added `--mode v16_overnight` (default) reading frozen cache directly from `/kaggle/input/**` with zero copies to `/kaggle/working/`, storing outputs in `/kaggle/working/v16_overnight/`, and passing `code_provenance.json`.
+  - `kaggle_bundle/prepare_bundle.py`: Added `--pull-results` (`--out-dir kaggle_results_v16`) for one-command lightweight result retrieval without touching `datasets/`.
+- **Verification Results:**
+  - `py_compile`: PASS (all 10 modified/new Python files)
+  - `unittest`: PASS (`17/17` tests in `1.426s`)
+  - `scripts/audit_repo_consistency.py`: PASS (`0` violations)
+  - `kaggle_bundle/prepare_bundle.py --dry-run`: PASS (clean bundle, zero secrets/binaries)
+  - `git diff origin/main -- method/`: Scoped strictly to `v16` backward-compatible flags, unit tests, and overnight runner under Issue `#3`.
+- **Sync Status:**
+  - [ ] `README.md` (pending overnight Kaggle results review)
+  - [ ] `experiments/EXPERIMENT_LEDGER.md` (pending overnight Kaggle results review)
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation changes)
+  - [ ] `KAGGLE_WORKFLOW.md` (N/A — pending PR review after overnight run)
+- **Next Step:** Push branch `exp/3-v16-stage2-eval`, open PR linking `Closes #3` (KEEP OPEN — do not merge until tomorrow's results review), verify green CI (`governance-and-hygiene` and `unit-tests-cpu`), upload committed `v16` code dataset (`git_dirty: false`), and launch Kaggle `mode=v16_overnight`.
+
+## Entry #5 — 2026-12-23 | `[INFRA-OPS]` `[DOCS-SYNC]`
+- **Objective:** Codify and automatically enforce the permanent Three-Tier Immutable Experiment Architecture (`experiments/runs/`, `experiments/reports/`, `experiments/EXPERIMENT_LEDGER.md`), archive completed `v16_overnight` raw outputs and standardized 6-section English report (exact match against `overnight_summary.json`), and prepare PR `#4` for Squash & Merge into `main`.
+- **Exact File Diffs:**
+  - `AGENTS.md`: Added Section 10 defining the Mandatory Experiment Reporting & Reusability Rule.
+  - `CONTRIBUTING.md`: Added Section 3 linking the Three-Tier standard before merging `[EXP]` PRs.
+  - `.github/PULL_REQUEST_TEMPLATE.md`: Added mandatory experiment report + raw JSON archive checklist item.
+  - `scripts/audit_repo_consistency.py`: Added `check_experiment_reports_and_runs()` enforcing mandatory 6 headings, 40-char `git_commit_sha`, valid `< 5 MB` JSON artifacts in `experiments/runs/<run_id>/`, and ledger indexing of `experiments/reports/v16_overnight/REPORT.md`.
+  - `experiments/runs/v16_overnight/*` (new): Archived 9 immutable JSON/MD outputs from Kaggle kernel v5 (`e927586757f9`, `dirty=false`, `< 1 MB`).
+  - `experiments/reports/v16_overnight/REPORT.md` (new): Full 6-section technical report verified digit-for-digit against `overnight_summary.json`.
+  - `experiments/EXPERIMENT_LEDGER.md`: Added Section 2b with all 7 `v16_overnight` config rows linked to report and raw JSONs.
+- **Verification Results:**
+  - `method/` untouched in Entry #5.
+  - `py_compile`, `unittest`, `scripts/audit_repo_consistency.py`: Verified prior to commit & push.
+- **Sync Status:**
+  - [ ] `README.md` (deferred to post-`v16_final` verification)
+  - [x] `experiments/EXPERIMENT_LEDGER.md`
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A)
+  - [ ] `KAGGLE_WORKFLOW.md` (deferred to Phase 2 COCO wiring)
+- **Next Step:** Commit & push Entry #5 on `exp/3-v16-stage2-eval`, verify green CI on PR `#4`, Squash & Merge PR `#4` into `main`, then branch for `MACE-VR v16_final` multi-backbone MSR-VTT + COCO 2017 verification.

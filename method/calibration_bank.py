@@ -184,10 +184,18 @@ class CalibrationRefBank:
 
     @torch.inference_mode()
     def compute_patch_anchor_stats(
-        self, anchor_concept: str, text_emb: torch.Tensor, mad_eps: float = 1e-4
+        self,
+        anchor_concept: str,
+        text_emb: torch.Tensor,
+        mad_eps: float = 1e-4,
+        add_eps: bool = True,
     ) -> Tuple[float, float]:
-        """Compute per-patch (median, MAD) on B_ref^(-anchor) in chunks of 500 frames."""
-        key = f"{anchor_concept.lower().strip()}::{_emb_fingerprint(text_emb)}"
+        """Compute per-patch (median, MAD) on B_ref^(-anchor) in chunks of 500 frames.
+
+        When add_eps=False (v16 single_mad_eps=True), returns the raw MAD so callers
+        (spatial_grounding.py / pipeline.py) apply mad_eps exactly once.
+        """
+        key = f"{anchor_concept.lower().strip()}::eps={int(bool(add_eps))}::{_emb_fingerprint(text_emb)}"
         if key in self._anchor_stats_cache:
             return self._anchor_stats_cache[key]
         neg_idx = self.get_negative_indices(anchor_concept, text_emb)
@@ -206,7 +214,8 @@ class CalibrationRefBank:
 
         flat = torch.cat(all_vals, dim=0)
         med = float(flat.median().item())
-        mad = float((flat - med).abs().median().item()) + mad_eps
+        raw_mad = float((flat - med).abs().median().item())
+        mad = (raw_mad + mad_eps) if add_eps else raw_mad
         res = (med, mad)
         self._anchor_stats_cache[key] = res
         return res

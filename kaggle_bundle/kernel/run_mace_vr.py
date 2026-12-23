@@ -361,7 +361,7 @@ def refbank_stats(refbank_path: Path, test_csv_path: Path) -> Dict[str, Any]:
 
 
 def verify_working_dir_clean() -> None:
-    allowed = {"mace_cache", "preprocess_done.txt", "results.txt", "metrics.json"}
+    allowed = {"mace_cache", "v16_overnight", "preprocess_done.txt", "results.txt", "metrics.json"}
     entries = {p.name for p in WORK.iterdir()} if WORK.exists() else set()
     unexpected = sorted(entries - allowed)
     if (WORK / "method").exists():
@@ -486,8 +486,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="MACE-VR 2.0-Frame Kaggle Runner")
     parser.add_argument(
         "--mode",
-        choices=["preprocess", "eval", "full"],
-        default=os.environ.get("MACE_MODE", "preprocess"),
+        choices=["preprocess", "eval", "full", "v16_overnight"],
+        default=os.environ.get("MACE_MODE", "v16_overnight"),
     )
     parser.add_argument("--num-ref-clips", type=int, default=int(os.environ.get("MACE_REF_CLIPS", "2000")))
     parser.add_argument("--max-videos", type=int, default=int(os.environ.get("MACE_MAX_VIDEOS", "1000")))
@@ -510,6 +510,70 @@ def main() -> None:
             peak_vram_gb = round(torch.cuda.get_device_properties(0).total_memory / (1024 ** 3), 2)
     except Exception:
         pass
+
+    if args.mode == "v16_overnight":
+        # Read frozen cache directly from /kaggle/input/** (ZERO copies into /kaggle/working/)
+        parsed_cache_path = find_first("parsed_cache.jsonl", [INPUT_ROOT])
+        refbank_path = find_first("msrvtt_refbank.pt", [INPUT_ROOT])
+        ret_csv = find_first(RET_CSV_NAME, [INPUT_ROOT])
+        mcq_csv = find_first(MCQ_CSV_NAME, [INPUT_ROOT])
+        missing = [
+            name
+            for name, path in [
+                ("parsed_cache.jsonl", parsed_cache_path),
+                ("msrvtt_refbank.pt", refbank_path),
+                (RET_CSV_NAME, ret_csv),
+                (MCQ_CSV_NAME, mcq_csv),
+            ]
+            if path is None
+        ]
+        if missing:
+            raise FileNotFoundError(
+                f"Frozen cache artifact(s) missing under /kaggle/input: {missing}. "
+                "Ensure 'thangtran07/mace-vr-msrvtt-cache' is mounted."
+            )
+        print(
+            f"Mounted frozen cache verified:\n"
+            f"  parsed_cache : {parsed_cache_path}\n"
+            f"  refbank      : {refbank_path}\n"
+            f"  ret_csv      : {ret_csv}\n"
+            f"  mcq_csv      : {mcq_csv}",
+            flush=True,
+        )
+        t_vid = time.time()
+        video_dir, video_source = ensure_msrvtt_videos([INPUT_ROOT])
+        timings["ensure_videos_sec"] = round(time.time() - t_vid, 2)
+        print(f"Video directory ready ({video_source}): {video_dir}", flush=True)
+
+        prov_tmp = CODE_TMP / "code_provenance.json"
+        prov_tmp.write_text(json.dumps(code_provenance, indent=2), encoding="utf-8")
+
+        out_dir = WORK / "v16_overnight"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        t_eval = time.time()
+        subprocess.run(
+            [
+                sys.executable, "-m", "method.scripts.run_v16_overnight_eval",
+                "--video-dir", str(video_dir),
+                "--retrieval-csv", str(ret_csv),
+                "--mcq-csv", str(mcq_csv),
+                "--refbank", str(refbank_path),
+                "--parsed-cache", str(parsed_cache_path),
+                "--out-dir", str(out_dir),
+                "--code-provenance", str(prov_tmp),
+                "--max-videos", str(args.max_videos),
+                "--device", "cuda",
+            ],
+            cwd=str(CODE_TMP),
+            env=env,
+            check=True,
+        )
+        timings["v16_overnight_sec"] = round(time.time() - t_eval, 2)
+        verify_working_dir_clean()
+        done_msg = f"mode={args.mode} finished cleanly in {time.time() - t_start:.1f}s\n"
+        (WORK / "preprocess_done.txt").write_text(done_msg, encoding="utf-8")
+        print(done_msg.strip(), flush=True)
+        return
 
     parsed_cache_path, refbank_path, ret_csv, mcq_csv, video_dir = run_preprocess(
         env=env,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -33,6 +34,85 @@ def compute_protected_residual(
     if float(res.norm().item()) < norm_min:
         return e_b
     return F.normalize(res, dim=0)
+
+
+def probit_from_p(p: float) -> float:
+    """
+    Convert calibrated upper-tail p-value to standard-normal presence evidence Z-score:
+      z_ev = sqrt(2) * erfinv(2 * (1 - p_clamped) - 1)
+    Examples: p=0.001 -> ~+3.09, p=0.50 -> 0.0, p=0.90 -> ~-1.28.
+    Uses PyTorch only (zero SciPy dependency).
+    """
+    p_clamped = min(1.0 - 1e-5, max(1e-5, float(p)))
+    x = 2.0 * (1.0 - p_clamped) - 1.0
+    z_ev = math.sqrt(2.0) * float(
+        torch.special.erfinv(torch.tensor(x, dtype=torch.float64)).item()
+    )
+    return z_ev
+
+
+def combine_dual_scale_p(
+    p_patch: float,
+    p_cls: float,
+    n_neg_patch: int,
+    n_neg_cls: int,
+    l_k: int = 1,
+    mode: str = "geom_mean",
+) -> Tuple[float, float]:
+    """
+    Combine spatial patch p-value and global [CLS] p-value with Bonferroni scaling by l_k:
+      - 'geom_mean': sqrt(p_patch * p_cls) (canonical v15)
+      - 'fisher': exact chi-square (df=4) tail probability u * (1 - log(u))
+      - 'patch_only': p_patch only
+    Returns (p_stat, p_min_stat), both clamped to [0, 1].
+    """
+    pp = min(1.0, max(1e-12, float(p_patch)))
+    pc = min(1.0, max(1e-12, float(p_cls)))
+    lk = float(l_k)
+    n1 = float(n_neg_patch)
+    n2 = float(n_neg_cls)
+
+    if mode == "fisher":
+        u = min(1.0, max(1e-12, pp * pc))
+        p_raw = min(1.0, u * (1.0 - math.log(u)))
+        u_min = min(1.0, max(1e-12, 1.0 / ((1.0 + n1) * (1.0 + n2))))
+        p_min_raw = min(1.0, u_min * (1.0 - math.log(u_min)))
+    elif mode == "patch_only":
+        p_raw = pp
+        p_min_raw = 1.0 / (1.0 + n1)
+    else:  # geom_mean (canonical v15)
+        p_raw = math.sqrt(max(1e-12, pp * pc))
+        p_min_raw = 1.0 / math.sqrt((1.0 + n1) * (1.0 + n2))
+
+    return min(1.0, lk * p_raw), min(1.0, lk * p_min_raw)
+
+
+def combine_dual_scale_p_batch(
+    p_patch: torch.Tensor,
+    p_cls: torch.Tensor,
+    n_neg_patch: int,
+    n_neg_cls: int,
+    l_k: int = 1,
+    mode: str = "geom_mean",
+) -> Tuple[torch.Tensor, float]:
+    """Vectorized counterpart of combine_dual_scale_p matching scalar outputs exactly."""
+    lk = float(l_k)
+    n1 = float(n_neg_patch)
+    n2 = float(n_neg_cls)
+
+    if mode == "fisher":
+        u = (p_patch * p_cls).clamp(min=1e-12, max=1.0)
+        p_raw = (u * (1.0 - torch.log(u))).clamp(max=1.0)
+        u_min = min(1.0, max(1e-12, 1.0 / ((1.0 + n1) * (1.0 + n2))))
+        p_min_raw = min(1.0, u_min * (1.0 - math.log(u_min)))
+    elif mode == "patch_only":
+        p_raw = p_patch.clamp(min=1e-12, max=1.0)
+        p_min_raw = 1.0 / (1.0 + n1)
+    else:  # geom_mean (canonical v15)
+        p_raw = torch.sqrt((p_patch * p_cls).clamp(min=1e-12))
+        p_min_raw = 1.0 / math.sqrt((1.0 + n1) * (1.0 + n2))
+
+    return (lk * p_raw).clamp(max=1.0), min(1.0, lk * p_min_raw)
 
 
 def stage1_rank_frames(
@@ -92,8 +172,15 @@ def stage1_rank_frames(
             lb_vecs: List[torch.Tensor] = c_info.get("lb_vecs", [])
             lb_stats: List[Tuple[float, float]] = c_info.get("lb_stats", [])
 
+            has_lb_global = (
+                lb_feats_all is not None
+                and bool(lb_vecs)
+                and any(f is not None for f in lb_feats_all)
+            )
+            use_static_fb = cfg.stage1_lb_static_fallback and (not has_lb_global)
+
             z_stat_t = torch.full((n_frames,), -1e4, dtype=torch.float32, device=target_dev)
-            if c.scope_k in ("static_frame", "hybrid_AND", "hybrid_OR") and r_vecs:
+            if (c.scope_k in ("static_frame", "hybrid_AND", "hybrid_OR") or use_static_fb) and r_vecs:
                 r_mat = torch.stack([r.to(target_dev, dtype=torch.float32).view(-1) for r in r_vecs], dim=0)  # (L, D)
                 # (N_frames, T_max, L) -> max over T_max -> (N_frames, L)
                 sims_stat = torch.einsum("ntd,ld->ntl", padded_cls, r_mat).masked_fill(~tile_mask.unsqueeze(-1), -1e4)
@@ -105,8 +192,7 @@ def stage1_rank_frames(
             z_dyn_t = torch.full((n_frames,), -1e4, dtype=torch.float32, device=target_dev)
             if (
                 c.scope_k in ("micro_temporal", "hybrid_AND", "hybrid_OR")
-                and lb_feats_all is not None
-                and lb_vecs
+                and has_lb_global
             ):
                 for t in range(n_frames):
                     if lb_feats_all[t] is None:
@@ -118,7 +204,9 @@ def stage1_rank_frames(
                         best_d = max(best_d, (sim_lb - mu_lb) / sig_lb)
                     z_dyn_t[t] = best_d
 
-            if c.scope_k == "static_frame":
+            if use_static_fb:
+                z_val_t = z_stat_t
+            elif c.scope_k == "static_frame":
                 z_val_t = z_stat_t
             elif c.scope_k == "micro_temporal":
                 z_val_t = z_dyn_t
@@ -217,7 +305,7 @@ def select_v_eval_for_video(
 def compute_constraint_violation(
     p_eff_list: List[float],
     p_min_list: List[float],
-    tau_p: float = 0.08,
+    tau_p: float = 0.030,
 ) -> float:
     """
     Per-Synonym Floor-Adjusted Squared Hinge guaranteed in [0, 1]:
@@ -258,35 +346,49 @@ def aggregate_video_score(
     mode: str = "forall",
     lambda_penalty: float = 0.40,
     s_vid_pos_override: Optional[float] = None,
+    forall_v_max_weight: float = 0.20,
+    s_neg_only_override: Optional[float] = None,
+    hybrid_bonus: float = 0.0,
 ) -> float:
     """
     Aggregate Stage 2 frame scores into Video-Level score:
       - mode='exists': max_t (s_pos(t) - lambda * V_total(t))
       - mode='forall':
-          * if A != empty: pos_agg (or video-level affirmative override) - lambda * (0.2*v_max + 0.8*v_second)
-          * if A == empty: min_t(s_pos) - lambda * max_t(V_total)
+          * if A != empty: pos_agg (or video-level affirmative override) + hybrid_bonus
+                           - lambda * (w * v_max + (1 - w) * v_second)
+          * if A == empty:
+              - if s_neg_only_override is given (v16 probit_reflect):
+                  s_neg_only_override - lambda * (w * v_max + (1 - w) * v_second)
+              - else (canonical v15):
+                  min_t(s_pos) - lambda * max_t(V_total)
     """
     if not s_pos_list:
         return -1e4
     if mode == "exists":
         return max(s - lambda_penalty * v for s, v in zip(s_pos_list, v_total_list))
 
+    w = min(1.0, max(0.0, float(forall_v_max_weight)))
     v_max = max(v_total_list)
+    v_top2_agg = v_max
+    if len(v_total_list) >= 2:
+        v_sorted = sorted(v_total_list, reverse=True)
+        v_top2_agg = w * v_sorted[0] + (1.0 - w) * v_sorted[1]
+
     if has_positive_a:
         if s_vid_pos_override is not None:
             pos_agg = float(s_vid_pos_override)
         else:
             top2 = sorted(s_pos_list, reverse=True)[:2]
             pos_agg = sum(top2) / len(top2)
-        if len(v_total_list) >= 2:
-            v_sorted = sorted(v_total_list, reverse=True)
-            v_agg = 0.2 * v_sorted[0] + 0.8 * v_sorted[1]
-        else:
-            v_agg = v_max
+        v_agg = v_top2_agg
     else:
-        pos_agg = min(s_pos_list)
-        v_agg = v_max
-    return float(pos_agg - lambda_penalty * v_agg)
+        if s_neg_only_override is not None:
+            pos_agg = float(s_neg_only_override)
+            v_agg = v_top2_agg
+        else:
+            pos_agg = min(s_pos_list)
+            v_agg = v_max
+    return float(pos_agg + float(hybrid_bonus) - lambda_penalty * v_agg)
 
 
 def temporal_nms(

@@ -19,5 +19,6 @@ Closes #<issue_number>
 - [ ] All local Git hooks & CI gates (`governance-and-hygiene`, `unit-tests-cpu`) pass
 - [ ] Zero secrets (`kaggle.json`, `.kaggle/`), zero datasets (`datasets/`, `*.mp4`, `*.pt`, `*.zip`, `*.gguf`) staged
 - [ ] `CHANGELOG_AGENTS.md` updated with a structured English handoff entry
+- [ ] Experiment/version report (`experiments/reports/<run_id>/REPORT.md`) + raw JSON (`experiments/runs/<run_id>/`) archived and linked in `experiments/EXPERIMENT_LEDGER.md` (or marked N/A if non-experiment PR)
 - [ ] Single Source of Truth synced (`experiments/EXPERIMENT_LEDGER.md`, `docs/CITATIONS_REGISTRY.md`, `README.md`, `report.md` if applicable; otherwise marked N/A with reason)
 - [ ] Zero data leakage verified & no confounded multi-variable changes in experiments

@@ -65,6 +65,8 @@ class MACEConfig:
     top_m_frames: int = 200
     top_m_videos: int = 200
     v_eval_per_video: int = 12
+    stage1_lb_static_fallback: bool = False  # v16: True fixes silent -1e4 bug when LB is absent
+    stage1_prompt_fusion: bool = False       # v16: True enables 2-view affirmative prompt ensemble
 
     # Spatial grounding
     mad_eps: float = 1e-4
@@ -83,6 +85,14 @@ class MACEConfig:
     tau_p: float = 0.030
     lambda_penalty: float = 0.40
     dual_scale_global_cls: bool = True
+    dual_scale_mode: Literal["geom_mean", "fisher", "patch_only"] = "geom_mean"  # v16b: "fisher"
+    single_mad_eps: bool = False             # v16: True avoids applying mad_eps twice
+    forall_v_max_weight: float = 0.20        # v16: 0.50 (replaces hardcoded 0.2*v1 + 0.8*v2)
+    neg_only_mode: Literal["v15_min_p", "probit_reflect"] = "v15_min_p"  # v16: "probit_reflect"
+    neg_only_z0: float = 2.0                 # Open-vocab presence boundary on probit Z-scale
+    hybrid_absence_bonus: float = 0.0        # v16: 0.08 sigmoid-gated absence bonus for hybrid queries
+    hybrid_gate_center: float = 1.0          # Sigmoid gate center on z_A_vid
+    hybrid_gate_scale: float = 1.0           # Sigmoid gate scale on z_A_vid
     naclip_spatial_smooth: bool = True
     auto_context_orthogonal: bool = True
     strict_primary_concept: bool = True
