@@ -30,6 +30,25 @@ Transcribed from canonical `origin/main` `README.md` and `RESEARCH_WORKLOG.md` (
 
 ---
 
+## 2b. Controlled Ledger Runs — `v16_overnight` (NegBench MSR-VTT, `N = 1,000`, `ViT-B/16` `16f`)
+
+- **Full Report:** [`experiments/reports/v16_overnight/REPORT.md`](reports/v16_overnight/REPORT.md)
+- **Raw Immutable JSON:** [`experiments/runs/v16_overnight/`](runs/v16_overnight/) (`commit=e927586757f9`, `dirty=false`, Kaggle kernel `thangtran07/mace-vr-negbench-msrvtt` v5)
+
+| `run_id` / Config | Stage 1 (`R@1 / R@5 / R@10`) | Stage 2 (`R@1 / R@5 / R@10`) | `R@200` | `UNSAT` | MCQ `Perm24` *(Pos / Hybrid / Neg)* | Report & Raw |
+|---|---|---:|---:|---:|---:|---|
+| `v16_overnight / v15_canonical` | `34.9 / 56.8 / 68.2` | `34.9 / 56.7 / 68.1` | `96.6` | `0.0%` | `70.4` *(84.18 / 66.67 / 60.62)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v15_canonical.json) |
+| `v16_overnight / v16_s1_bugfix` | `34.9 / 56.8 / 68.2` | `34.9 / 56.7 / 68.1` | `96.6` | `0.0%` | `70.4` *(84.18 / 66.67 / 60.62)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s1_bugfix.json) |
+| `v16_overnight / v16_s2_prompt` | `35.5 / 58.0 / 69.2` | `35.5 / 58.3 / 68.9` | `96.9` | `0.0%` | **`71.6`** *(85.97 / 67.95 / 61.19)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s2_prompt.json) |
+| `v16_overnight / v16_s3_neg_reflect` | `35.5 / 58.0 / 69.2` | `35.5 / 58.3 / 68.9` | `96.9` | `0.0%` | `71.2` *(90.45 / 71.79 / 52.41)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s3_neg_reflect.json) |
+| `v16_overnight / v16_s4_stage2_cal` | `35.5 / 58.0 / 69.2` | **`35.9 / 58.4 / 68.5`** | `96.9` | `0.0%` | `70.6` *(90.15 / 70.83 / 51.84)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s4_stage2_cal.json) |
+| `v16_overnight / v16_s4b_fisher` | `35.5 / 58.0 / 69.2` | `35.7 / 57.9 / 68.3` | `96.9` | `0.0%` | `69.7` *(90.75 / 69.87 / 49.58)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s4b_fisher.json) |
+| `v16_overnight / v16_s5_mcq_cond_diag` *(diag)* | — | — | — | — | `79.1` (`neg_only`) / **`80.5`** (`all_opt`) | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s5_mcq_cond_diag.json) |
+
+*Stage-1 `two_view_mean_rank_fusion` diagnostic on `v16_s2_prompt`: **`R@1 = 37.1%`**, `R@5 = 58.2%`, `R@10 = 69.1%`, `R@200 = 96.8%`.*
+
+---
+
 ## 3. Fair Same-Frame Baseline Comparison (`4f` vs. `16f`, NegBench MSR-VTT Retrieval, $N = 1,000$)
 
 | Method / Model | Backbone | Tuned Weights? | `4f-Neg` (`R@1 / R@5 / R@10`) | `16f-Neg` (`R@1 / R@5 / R@10`) | `16f-Std` (`R@1 / R@5`) |

@@ -102,3 +102,23 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation changes)
   - [ ] `KAGGLE_WORKFLOW.md` (N/A — pending PR review after overnight run)
 - **Next Step:** Push branch `exp/3-v16-stage2-eval`, open PR linking `Closes #3` (KEEP OPEN — do not merge until tomorrow's results review), verify green CI (`governance-and-hygiene` and `unit-tests-cpu`), upload committed `v16` code dataset (`git_dirty: false`), and launch Kaggle `mode=v16_overnight`.
+
+## Entry #5 — 2026-12-23 | `[INFRA-OPS]` `[DOCS-SYNC]`
+- **Objective:** Codify and automatically enforce the permanent Three-Tier Immutable Experiment Architecture (`experiments/runs/`, `experiments/reports/`, `experiments/EXPERIMENT_LEDGER.md`), archive completed `v16_overnight` raw outputs and standardized 6-section English report (exact match against `overnight_summary.json`), and prepare PR `#4` for Squash & Merge into `main`.
+- **Exact File Diffs:**
+  - `AGENTS.md`: Added Section 10 defining the Mandatory Experiment Reporting & Reusability Rule.
+  - `CONTRIBUTING.md`: Added Section 3 linking the Three-Tier standard before merging `[EXP]` PRs.
+  - `.github/PULL_REQUEST_TEMPLATE.md`: Added mandatory experiment report + raw JSON archive checklist item.
+  - `scripts/audit_repo_consistency.py`: Added `check_experiment_reports_and_runs()` enforcing mandatory 6 headings, 40-char `git_commit_sha`, valid `< 5 MB` JSON artifacts in `experiments/runs/<run_id>/`, and ledger indexing of `experiments/reports/v16_overnight/REPORT.md`.
+  - `experiments/runs/v16_overnight/*` (new): Archived 9 immutable JSON/MD outputs from Kaggle kernel v5 (`e927586757f9`, `dirty=false`, `< 1 MB`).
+  - `experiments/reports/v16_overnight/REPORT.md` (new): Full 6-section technical report verified digit-for-digit against `overnight_summary.json`.
+  - `experiments/EXPERIMENT_LEDGER.md`: Added Section 2b with all 7 `v16_overnight` config rows linked to report and raw JSONs.
+- **Verification Results:**
+  - `method/` untouched in Entry #5.
+  - `py_compile`, `unittest`, `scripts/audit_repo_consistency.py`: Verified prior to commit & push.
+- **Sync Status:**
+  - [ ] `README.md` (deferred to post-`v16_final` verification)
+  - [x] `experiments/EXPERIMENT_LEDGER.md`
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A)
+  - [ ] `KAGGLE_WORKFLOW.md` (deferred to Phase 2 COCO wiring)
+- **Next Step:** Commit & push Entry #5 on `exp/3-v16-stage2-eval`, verify green CI on PR `#4`, Squash & Merge PR `#4` into `main`, then branch for `MACE-VR v16_final` multi-backbone MSR-VTT + COCO 2017 verification.

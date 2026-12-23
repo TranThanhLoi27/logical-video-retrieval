@@ -153,6 +153,77 @@ def check_kaggle_metadata_cache_source() -> List[str]:
     return violations
 
 
+MANDATORY_REPORT_HEADINGS = [
+    "## 1. Provenance",
+    "## 2. Executive Summary",
+    "## 3. Exact Reproduction",
+    "## 4. Standardized Evaluation",
+    "## 5. Mathematical Diagnosis",
+    "## 6. Reusable Decisions",
+]
+SHA40_RE = re.compile(r"\b[0-9a-f]{40}\b")
+MAX_RUN_JSON_BYTES = 5 * 1024 * 1024
+
+
+def check_experiment_reports_and_runs() -> List[str]:
+    """Enforce the Three-Tier Immutable Experiment Architecture."""
+    violations: List[str] = []
+    reports_root = REPO_ROOT / "experiments" / "reports"
+    runs_root = REPO_ROOT / "experiments" / "runs"
+
+    if not reports_root.exists() or not reports_root.is_dir():
+        violations.append("[REPORTING] Missing directory: experiments/reports/")
+        return violations
+    if not runs_root.exists() or not runs_root.is_dir():
+        violations.append("[REPORTING] Missing directory: experiments/runs/")
+        return violations
+
+    for run_dir in sorted(reports_root.iterdir()):
+        if not run_dir.is_dir():
+            continue
+        run_id = run_dir.name
+        report_path = run_dir / "REPORT.md"
+        if not report_path.exists() or report_path.stat().st_size == 0:
+            violations.append(f"[REPORTING] Missing or empty REPORT.md for run '{run_id}': experiments/reports/{run_id}/REPORT.md")
+            continue
+
+        text = report_path.read_text(encoding="utf-8")
+        for heading in MANDATORY_REPORT_HEADINGS:
+            if heading not in text:
+                violations.append(f"[REPORTING] Report '{run_id}' missing mandatory heading '{heading}'")
+        if not SHA40_RE.search(text):
+            violations.append(f"[REPORTING] Report '{run_id}' missing 40-char git_commit_sha")
+
+        raw_dir = runs_root / run_id
+        if not raw_dir.exists() or not raw_dir.is_dir():
+            violations.append(f"[REPORTING] Missing raw run directory for '{run_id}': experiments/runs/{run_id}/")
+            continue
+
+        json_files = sorted(raw_dir.glob("*.json"))
+        if not json_files:
+            violations.append(f"[REPORTING] No .json artifacts found in experiments/runs/{run_id}/")
+            continue
+
+        for jf in json_files:
+            if jf.stat().st_size > MAX_RUN_JSON_BYTES:
+                violations.append(f"[REPORTING] JSON artifact exceeds 5MB limit: {jf.relative_to(REPO_ROOT)}")
+                continue
+            try:
+                json.loads(jf.read_text(encoding="utf-8"))
+            except Exception as exc:
+                violations.append(f"[REPORTING] Invalid JSON in {jf.relative_to(REPO_ROOT)}: {exc}")
+
+    ledger_path = REPO_ROOT / "experiments" / "EXPERIMENT_LEDGER.md"
+    if ledger_path.exists():
+        ledger_text = ledger_path.read_text(encoding="utf-8")
+        if "experiments/reports/v16_overnight/REPORT.md" not in ledger_text and "reports/v16_overnight/REPORT.md" not in ledger_text:
+            violations.append("[REPORTING] experiments/EXPERIMENT_LEDGER.md must index experiments/reports/v16_overnight/REPORT.md")
+    else:
+        violations.append("[REPORTING] Missing experiments/EXPERIMENT_LEDGER.md")
+
+    return violations
+
+
 def main() -> int:
     violations: List[str] = []
     violations.extend(check_required_files())
@@ -160,6 +231,7 @@ def main() -> int:
     violations.extend(check_workflow_script_refs())
     violations.extend(check_method_structure())
     violations.extend(check_kaggle_metadata_cache_source())
+    violations.extend(check_experiment_reports_and_runs())
 
     if violations:
         print(f"AUDIT FAILED - {len(violations)} violation(s) found:", file=sys.stderr)

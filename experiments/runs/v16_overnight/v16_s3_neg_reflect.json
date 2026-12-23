@@ -1,0 +1,189 @@
+{
+  "config_id": "v16_s3_neg_reflect",
+  "overrides": {
+    "stage1_lb_static_fallback": true,
+    "single_mad_eps": true,
+    "stage1_prompt_fusion": true,
+    "neg_only_mode": "probit_reflect",
+    "neg_only_z0": 2.0
+  },
+  "full_config": {
+    "clip_model_name": "ViT-B-16",
+    "clip_pretrained": "openai",
+    "qwen_gguf_path": null,
+    "device": "cuda",
+    "use_fp16": true,
+    "aspect_single_threshold": 1.15,
+    "tile_overlap_min": 0.22,
+    "patch_grid_size": 14,
+    "tile_input_size": 224,
+    "alpha_steer": 0.008,
+    "stage1_z_threshold": 1.0,
+    "residual_norm_min": 0.15,
+    "top_m_frames": 200,
+    "top_m_videos": 200,
+    "v_eval_per_video": 12,
+    "stage1_lb_static_fallback": true,
+    "stage1_prompt_fusion": true,
+    "mad_eps": 0.0001,
+    "mask_sigmoid_temp": 2.0,
+    "mask_z_shift": 1.5,
+    "mask_threshold": 0.5,
+    "dilation_weight": 0.75,
+    "dilation_steps": 2,
+    "fallback_cls_p_thresh": 0.1,
+    "ref_bank_size": 2000,
+    "ref_chunk_size": 500,
+    "min_neg_samples": 100,
+    "top_cls_trim_frac": 0.05,
+    "tau_p": 0.03,
+    "lambda_penalty": 0.4,
+    "dual_scale_global_cls": true,
+    "dual_scale_mode": "geom_mean",
+    "single_mad_eps": true,
+    "forall_v_max_weight": 0.2,
+    "neg_only_mode": "probit_reflect",
+    "neg_only_z0": 2.0,
+    "hybrid_absence_bonus": 0.0,
+    "hybrid_gate_center": 1.0,
+    "hybrid_gate_scale": 1.0,
+    "naclip_spatial_smooth": true,
+    "auto_context_orthogonal": true,
+    "strict_primary_concept": true,
+    "temporal_motion_guard": true,
+    "temporal_static_delta_thresh": 0.03,
+    "unsat_v_thresh": 0.15,
+    "unsat_p_a_thresh": 0.05,
+    "unsat_z_a_thresh": 1.5,
+    "temporal_nms_sec": 1.5
+  },
+  "retrieval": {
+    "elapsed_sec": 681.28,
+    "overall": {
+      "n": 1000,
+      "stage1": {
+        "R@1": 35.5,
+        "R@5": 58.0,
+        "R@10": 69.2,
+        "R@50": 87.8,
+        "R@100": 93.0,
+        "R@200": 96.9
+      },
+      "stage2": {
+        "R@1": 35.5,
+        "R@5": 58.3,
+        "R@10": 68.9,
+        "R@50": 87.2,
+        "R@100": 92.2,
+        "R@200": 96.9
+      },
+      "UNSAT%": 0.0
+    },
+    "has_A": {
+      "n": 1000,
+      "stage1": {
+        "R@1": 35.5,
+        "R@5": 58.0,
+        "R@10": 69.2,
+        "R@50": 87.8,
+        "R@100": 93.0,
+        "R@200": 96.9
+      },
+      "stage2": {
+        "R@1": 35.5,
+        "R@5": 58.3,
+        "R@10": 68.9,
+        "R@50": 87.2,
+        "R@100": 92.2,
+        "R@200": 96.9
+      },
+      "UNSAT%": 0.0
+    },
+    "pure_neg": {
+      "n": 0
+    },
+    "stage2_headroom": {
+      "gt_in_stage1_top200": 969,
+      "improved_count": 101,
+      "hurt_count": 84,
+      "tied_count": 815,
+      "missed_r1_total": 645,
+      "missed_r1_with_distractor_vmax_ge_050": 111,
+      "missed_r5_total": 420,
+      "missed_r5_with_distractor_vmax_ge_050": 109
+    }
+  },
+  "mcq": {
+    "elapsed_sec": 87.49,
+    "n": 1000,
+    "original_order": {
+      "overall": 71.2,
+      "by_template": {
+        "hybrid": 71.79,
+        "negative": 52.41,
+        "positive": 90.45
+      }
+    },
+    "perm24_mean": {
+      "overall": 71.2,
+      "by_template": {
+        "hybrid": 71.79,
+        "negative": 52.41,
+        "positive": 90.45
+      }
+    },
+    "template_counts": {
+      "hybrid": 312,
+      "negative": 353,
+      "positive": 335
+    }
+  },
+  "paired_deltas_95ci": {
+    "vs_v15_canonical": {
+      "ret_s1_r1": {
+        "mean_delta": 0.006,
+        "ci95_low": -0.006,
+        "ci95_high": 0.018,
+        "n": 1000
+      },
+      "ret_s2_r1": {
+        "mean_delta": 0.006,
+        "ci95_low": -0.006,
+        "ci95_high": 0.018,
+        "n": 1000
+      },
+      "ret_s2_r5": {
+        "mean_delta": 0.016,
+        "ci95_low": 0.002,
+        "ci95_high": 0.03,
+        "n": 1000
+      },
+      "mcq_perm24": {
+        "mean_delta": 0.008,
+        "ci95_low": -0.011,
+        "ci95_high": 0.027,
+        "n": 1000
+      },
+      "mcq_orig": {
+        "mean_delta": 0.008,
+        "ci95_low": -0.011,
+        "ci95_high": 0.027,
+        "n": 1000
+      }
+    },
+    "vs_v16_s2_prompt": {
+      "ret_s2_r1": {
+        "mean_delta": 0.0,
+        "ci95_low": 0.0,
+        "ci95_high": 0.0,
+        "n": 1000
+      },
+      "mcq_perm24": {
+        "mean_delta": -0.004,
+        "ci95_low": -0.022,
+        "ci95_high": 0.013025,
+        "n": 1000
+      }
+    }
+  }
+}
