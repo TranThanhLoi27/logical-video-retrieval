@@ -1,0 +1,17 @@
+{
+  "id": "thangtran07/mace-vr-negbench-coco",
+  "title": "mace-vr-negbench-coco",
+  "code_file": "run_mace_vr_coco.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "dataset_sources": [
+    "thangtran07/mace-vr-method-code",
+    "thangtran07/mace-vr-coco-cache"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

@@ -122,3 +122,28 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [ ] `docs/CITATIONS_REGISTRY.md` (N/A)
   - [ ] `KAGGLE_WORKFLOW.md` (deferred to Phase 2 COCO wiring)
 - **Next Step:** Commit & push Entry #5 on `exp/3-v16-stage2-eval`, verify green CI on PR `#4`, Squash & Merge PR `#4` into `main`, then branch for `MACE-VR v16_final` multi-backbone MSR-VTT + COCO 2017 verification.
+
+## Entry #6 — 2026-12-23 | `[ALGO-CHANGE]` `[BUGFIX]` `[INFRA-OPS]` `[DOCS-SYNC]`
+- **Objective:** Implement `MACE-VR v16_final` (Blom null-centered `probit_reflect_centered`, 2-view RefBank Z-score fusion, 2-view Stage-2 mean rank fusion, official dual-mode `score_mcq_options`, dynamic multi-backbone support for `ViT-B-32` / `ViT-B-16` / `ViT-L-14`), build reuse-first MSR-VTT multi-backbone and COCO 2017 Kaggle pipelines (zero Qwen2.5-3B re-runs, packaging immutable `datasets/cache/coco_parsed_cache.jsonl`), and add 5 new unit tests (22/22 total) under Issue `#7`.
+- **Exact File Diffs:**
+  - `method/config.py`: Kept `MACEConfig()` defaults 100% backward-compatible with `v15`; added `probit_reflect_centered`, `retrieval_rank_fusion`, `prompt_z_fusion`, `stage2_batch_size`, `infer_patch_grid_size()`, and `MACEConfig.v16_final()`.
+  - `method/scoring_pipeline.py`: Added `expected_top2_mean_blend_null(n_frames)` (exact Blom normal order-statistic expectation using `torch.special.erfinv`, returning `0.0` for `T <= 1`).
+  - `method/clearclip_extractor.py`: Replaced hardcoded `512` empty-text return dim with dynamic `self.embed_dim` (`768` for `ViT-L-14`).
+  - `method/scripts/build_msrvtt_refbank.py`: Used `infer_patch_grid_size()` and dynamic `embed_dim` (`ViT-B-32` / `ViT-B-16` / `ViT-L-14`) and saved `train_video_ids` with explicit zero-leakage assertion.
+  - `method/pipeline.py`: Wired per-view RefBank Z-score fusion, 2-view Stage-2 mean rank fusion (continuous scalar on single-item MCQ), null-centered `probit_reflect_centered`, dynamic `stage2_batch_size`, official dual-mode `score_mcq_options()` (`independent` & `conditioned`), and fixed `_cls_pack_cache` `id(frames)` reuse bug by caching only gallery-sized batches (`len(frames) > 16`) with tensor-id verification.
+  - `method/tests/test_method.py`: Retained all 17 tests and added 5 focused `v16_final` tests (`22/22` total).
+  - `method/scripts/run_v16_final_eval.py` (new): Multi-backbone MSR-VTT runner (`ViT-B-16`, `ViT-B-32`, `ViT-L-14`, `4f` & `16f`, `R-Neg` & `R-Std`, MCQ `Indep` & `Cond`, Visual-Dependence Controls, sensitivity sweep, `per_query_hits.json`).
+  - `method/scripts/build_coco_refbank.py` & `method/scripts/run_v16_coco_eval.py` (new): Zero-leakage COCO 2017 `train2017` RefBank builder (2,000 images via `coco_url`, no 19GB zip) and `v16_final` evaluator reusing immutable `coco_parsed_cache.jsonl`.
+  - `kaggle_bundle/kernel/run_mace_vr.py`, `kaggle_bundle/coco_kernel/{kernel-metadata.json,run_mace_vr_coco.py}` (new), `kaggle_bundle/prepare_bundle.py`: Wired `--mode v16_final_eval`, COCO kernel, `--upload-coco-cache-dataset`, `--push-coco`, `--status-coco`, `--pull-coco-cache`, and `--pull-coco-results`.
+  - `scripts/audit_repo_consistency.py` & `KAGGLE_WORKFLOW.md`: Added COCO kernel metadata audit and documented both `v16_final` pipelines.
+- **Verification Results:**
+  - `py_compile`: PASS (all 13 modified/new Python files)
+  - `unittest`: PASS (`22/22` tests in `4.326s`)
+  - `scripts/audit_repo_consistency.py`: PASS (`0` violations)
+  - `kaggle_bundle/prepare_bundle.py --dry-run`: PASS (`19` files, `332.8 KB`, zero secrets/binaries)
+- **Sync Status:**
+  - [ ] `README.md` (pending Kaggle results review)
+  - [ ] `experiments/EXPERIMENT_LEDGER.md` (pending Kaggle results archive)
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A)
+  - [x] `KAGGLE_WORKFLOW.md`
+- **Next Step:** Open PR closing Issue `#7` (KEEP OPEN until both Kaggle runs complete), confirm green CI, upload `mace-vr-method-code` + `mace-vr-coco-cache`, and launch MSR-VTT & COCO kernels.

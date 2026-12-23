@@ -15,7 +15,7 @@ from tqdm import tqdm
 
 from method.calibration_bank import quantize_int8
 from method.clearclip_extractor import ClearCLIPExtractor
-from method.config import MACEConfig
+from method.config import MACEConfig, infer_patch_grid_size
 from method.tiling_voronoi import extract_tiles
 
 
@@ -56,7 +56,7 @@ def main() -> None:
     train_videos = [p for p in all_videos if p.stem not in test_ids][: args.num_clips]
     print(f"Selected {len(train_videos)} non-test videos for RefBank.")
 
-    patch_grid = 7 if "32" in args.clip_model else 14
+    patch_grid = infer_patch_grid_size(args.clip_model)
     cfg = MACEConfig(clip_model_name=args.clip_model, patch_grid_size=patch_grid, device=args.device)
     extractor = ClearCLIPExtractor(
         model_name=cfg.clip_model_name,
@@ -68,11 +68,12 @@ def main() -> None:
     cls_list, cls_scale_list, cls_len_list = [], [], []
     patch_list, patch_scale_list, patch_len_list = [], [], []
     captions: List[str] = []
+    saved_ids: List[str] = []
 
     max_tiles = 3
     patches_per_tile = cfg.patch_grid_size * cfg.patch_grid_size
     max_patches = max_tiles * patches_per_tile
-    d_clip = 512
+    d_clip = int(getattr(extractor, "embed_dim", 512))
 
     for vp in tqdm(train_videos, desc="Indexing RefBank"):
         img = extract_middle_frame(vp)
@@ -110,11 +111,14 @@ def main() -> None:
         patch_scale_list.append(p_pad_s)
         patch_len_list.append(n_t * patches_per_tile)
         captions.append("")
+        saved_ids.append(vp.stem)
 
+    assert len(set(saved_ids) & test_ids) == 0, "LEAKAGE DETECTED in MSR-VTT RefBank!"
     args.out.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
         {
             "captions": captions,
+            "train_video_ids": saved_ids,
             "patch_q": torch.from_numpy(np.stack(patch_list)),
             "patch_scale": torch.from_numpy(np.stack(patch_scale_list)),
             "patch_valid_len": torch.tensor(patch_len_list, dtype=torch.int32),
@@ -122,6 +126,8 @@ def main() -> None:
             "cls_scale": torch.from_numpy(np.stack(cls_scale_list)),
             "cls_valid_len": torch.tensor(cls_len_list, dtype=torch.int32),
             "patch_grid_size": cfg.patch_grid_size,
+            "embed_dim": d_clip,
+            "clip_model_name": cfg.clip_model_name,
         },
         args.out,
     )

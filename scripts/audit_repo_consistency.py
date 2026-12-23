@@ -150,6 +150,18 @@ def check_kaggle_metadata_cache_source() -> List[str]:
         violations.append("[KAGGLE] kernel-metadata.json missing dataset_source 'thangtran07/mace-vr-msrvtt-cache'")
     if "thangtran07/mace-vr-method-code" not in sources:
         violations.append("[KAGGLE] kernel-metadata.json missing dataset_source 'thangtran07/mace-vr-method-code'")
+
+    coco_meta_path = REPO_ROOT / "kaggle_bundle" / "coco_kernel" / "kernel-metadata.json"
+    if coco_meta_path.exists():
+        try:
+            cmeta = json.loads(coco_meta_path.read_text(encoding="utf-8"))
+            csources = cmeta.get("dataset_sources", [])
+            if "thangtran07/mace-vr-coco-cache" not in csources:
+                violations.append("[KAGGLE] coco_kernel/kernel-metadata.json missing 'thangtran07/mace-vr-coco-cache'")
+            if "thangtran07/mace-vr-method-code" not in csources:
+                violations.append("[KAGGLE] coco_kernel/kernel-metadata.json missing 'thangtran07/mace-vr-method-code'")
+        except Exception as exc:
+            violations.append(f"[KAGGLE] Invalid JSON in coco_kernel/kernel-metadata.json: {exc}")
     return violations
 
 
