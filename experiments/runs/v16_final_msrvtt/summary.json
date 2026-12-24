@@ -1,0 +1,924 @@
+{
+  "run_id": "v16_final_msrvtt",
+  "created_utc": "2026-12-23T03:39:17.950425+00:00",
+  "updated_utc": "2026-12-23T05:15:30.883367+00:00",
+  "code_provenance": {
+    "staged_utc": "2026-12-23T03:36:40.080906+00:00",
+    "git_branch": "exp/7-v16-final-msrvtt-coco",
+    "git_commit_sha": "0321ef032fda7259c8188082fd3bb36547554cf7",
+    "git_dirty": false,
+    "dirty_paths": [],
+    "method_bundle_sha256": "34d6a1737dbf5ac7e9738f3fdb5e3b16933928d7ed4b35f5984422d096821ace",
+    "method_files_sha256": {
+      "method/__init__.py": "82b5b967432584dc2d92569e401ad793441f6b73e2b19f2d719c7cd5d6d7b98a",
+      "method/calibration_bank.py": "9e4b38c71ea4adbc27d1a65aac0592bb7092cf0832261ec8b3ebe4ab24de42df",
+      "method/clearclip_extractor.py": "6e253f765130eb6e7770de0e6a1024d1c24c5d81d39ce974a0b8d518e8db019c",
+      "method/config.py": "426da46c0da5853d9dad8bb2cb96a6b5317a2d531c3843c54fc097e2d33b62bd",
+      "method/method1_decomposer.py": "9916bdb01d0a57722ddfe2301270be1b4bbfdeb408c72514f94d8848d9be66c7",
+      "method/pipeline.py": "7d5d20e5101b7bfcdc9eaa1b760eda605d81f4e222c81e06dfa935a9d74f680c",
+      "method/scoring_pipeline.py": "b4ad10e3b0aecc416cb0eada753be3115c8f0ccef8c236592299ab813ab8f0fe",
+      "method/scripts/build_coco_refbank.py": "ba45d7ed975cffd47c1f76e3d12a3f1a8649661ef2658ec5e209498050391605",
+      "method/scripts/build_msrvtt_refbank.py": "050f1c41d1e67967cd1894138c482ba201f8987baaa260c6f99ea48cf85e4532",
+      "method/scripts/eval_negbench_msrvtt.py": "99d36b5c14ba906b728ba8dc2229e5ed1051f0e155a6e30e93970af0a8ef64e5",
+      "method/scripts/preparse_queries.py": "d529c9724ca10c872f45482428583072b1fe1ae89a78d107e5de40932bfaa513",
+      "method/scripts/run_v16_coco_eval.py": "fa975a8d52675b044fb3558318b3f30f582f4fe42345951892d0f56624a6dcb5",
+      "method/scripts/run_v16_final_eval.py": "b162f28b411e940cd33a1e76ad658954d6d04e9c8b389359a51456adfd61b9ee",
+      "method/scripts/run_v16_overnight_eval.py": "9d187aae2261ee826beb438cb64d81aeae497f9e26eeecb05fa321afde29a930",
+      "method/spatial_grounding.py": "bc8887eda0450f10b47e5439e26c8fb051c3008f2a10d515eea80f8b4f7eba38",
+      "method/tests/test_method.py": "ff4ad23de02bb4843ed9019247c494b3e19318bfe04c093386a5dc7da99e0aed",
+      "method/tiling_voronoi.py": "cd1d426e9a3b3b4249b73e27f4c0163ae668e7436d0caaf423d1fe04a87d1cff"
+    },
+    "kaggle_code_dataset": "thangtran07/mace-vr-method-code"
+  },
+  "configs": {
+    "vitb16_v15_canonical_16f": {
+      "config_id": "vitb16_v15_canonical_16f",
+      "clip_model_name": "ViT-B-16",
+      "patch_grid_size": 14,
+      "full_config": {
+        "clip_model_name": "ViT-B-16",
+        "clip_pretrained": "openai",
+        "qwen_gguf_path": null,
+        "device": "cuda",
+        "use_fp16": true,
+        "aspect_single_threshold": 1.15,
+        "tile_overlap_min": 0.22,
+        "patch_grid_size": 14,
+        "tile_input_size": 224,
+        "alpha_steer": 0.008,
+        "stage1_z_threshold": 1.0,
+        "residual_norm_min": 0.15,
+        "top_m_frames": 200,
+        "top_m_videos": 200,
+        "v_eval_per_video": 12,
+        "stage1_lb_static_fallback": false,
+        "stage1_prompt_fusion": false,
+        "mad_eps": 0.0001,
+        "mask_sigmoid_temp": 2.0,
+        "mask_z_shift": 1.5,
+        "mask_threshold": 0.5,
+        "dilation_weight": 0.75,
+        "dilation_steps": 2,
+        "fallback_cls_p_thresh": 0.1,
+        "ref_bank_size": 2000,
+        "ref_chunk_size": 500,
+        "min_neg_samples": 100,
+        "top_cls_trim_frac": 0.05,
+        "tau_p": 0.03,
+        "lambda_penalty": 0.4,
+        "dual_scale_global_cls": true,
+        "dual_scale_mode": "geom_mean",
+        "single_mad_eps": false,
+        "forall_v_max_weight": 0.2,
+        "neg_only_mode": "v15_min_p",
+        "neg_only_z0": 2.0,
+        "hybrid_absence_bonus": 0.0,
+        "hybrid_gate_center": 1.0,
+        "hybrid_gate_scale": 1.0,
+        "retrieval_rank_fusion": false,
+        "prompt_z_fusion": false,
+        "stage2_batch_size": 128,
+        "naclip_spatial_smooth": true,
+        "auto_context_orthogonal": true,
+        "strict_primary_concept": true,
+        "temporal_motion_guard": true,
+        "temporal_static_delta_thresh": 0.03,
+        "unsat_v_thresh": 0.15,
+        "unsat_p_a_thresh": 0.05,
+        "unsat_z_a_thresh": 1.5,
+        "temporal_nms_sec": 1.5
+      },
+      "retrieval_16f": {
+        "elapsed_sec": 760.33,
+        "n": 1000,
+        "stage1": {
+          "R@1": 34.9,
+          "R@5": 56.8,
+          "R@10": 68.2,
+          "R@50": 87.5,
+          "R@100": 92.8,
+          "R@200": 96.6
+        },
+        "stage2": {
+          "R@1": 34.9,
+          "R@5": 56.7,
+          "R@10": 68.1,
+          "R@50": 86.7,
+          "R@100": 92.2,
+          "R@200": 96.6
+        },
+        "UNSAT%": 0.0,
+        "headroom": {
+          "improved": 101,
+          "hurt": 80,
+          "tied": 819,
+          "missed_r1_total": 651,
+          "missed_r1_with_distractor_vmax_ge_050": 116
+        }
+      },
+      "r_std_16f": {
+        "R-Std@1": 35.1,
+        "R-Std@5": 56.2,
+        "R-Std@10": 67.2
+      },
+      "counterfactual_200": {
+        "n": 200,
+        "clean_max_v": 0.1921,
+        "violated_max_v": 0.7023,
+        "score_drop_rate_pct": 92.0
+      },
+      "mcq_16f": {
+        "elapsed_sec": 166.79,
+        "n": 1000,
+        "independent": {
+          "original_order": {
+            "overall": 70.4,
+            "by_template": {
+              "hybrid": 66.67,
+              "negative": 60.62,
+              "positive": 84.18
+            }
+          },
+          "perm24_mean": {
+            "overall": 70.4,
+            "by_template": {
+              "hybrid": 66.67,
+              "negative": 60.62,
+              "positive": 84.18
+            }
+          }
+        }
+      }
+    },
+    "vitb16_v16_final_balanced": {
+      "config_id": "vitb16_v16_final_balanced",
+      "clip_model_name": "ViT-B-16",
+      "patch_grid_size": 14,
+      "full_config": {
+        "clip_model_name": "ViT-B-16",
+        "clip_pretrained": "openai",
+        "qwen_gguf_path": null,
+        "device": "cuda",
+        "use_fp16": true,
+        "aspect_single_threshold": 1.15,
+        "tile_overlap_min": 0.22,
+        "patch_grid_size": 14,
+        "tile_input_size": 224,
+        "alpha_steer": 0.0,
+        "stage1_z_threshold": 1.0,
+        "residual_norm_min": 0.15,
+        "top_m_frames": 200,
+        "top_m_videos": 200,
+        "v_eval_per_video": 12,
+        "stage1_lb_static_fallback": true,
+        "stage1_prompt_fusion": true,
+        "mad_eps": 0.0001,
+        "mask_sigmoid_temp": 2.0,
+        "mask_z_shift": 1.5,
+        "mask_threshold": 0.5,
+        "dilation_weight": 0.75,
+        "dilation_steps": 2,
+        "fallback_cls_p_thresh": 0.1,
+        "ref_bank_size": 2000,
+        "ref_chunk_size": 500,
+        "min_neg_samples": 100,
+        "top_cls_trim_frac": 0.05,
+        "tau_p": 0.035,
+        "lambda_penalty": 0.45,
+        "dual_scale_global_cls": true,
+        "dual_scale_mode": "geom_mean",
+        "single_mad_eps": true,
+        "forall_v_max_weight": 0.35,
+        "neg_only_mode": "probit_reflect_centered",
+        "neg_only_z0": 2.0,
+        "hybrid_absence_bonus": 0.08,
+        "hybrid_gate_center": 1.0,
+        "hybrid_gate_scale": 1.0,
+        "retrieval_rank_fusion": true,
+        "prompt_z_fusion": true,
+        "stage2_batch_size": 128,
+        "naclip_spatial_smooth": true,
+        "auto_context_orthogonal": true,
+        "strict_primary_concept": true,
+        "temporal_motion_guard": true,
+        "temporal_static_delta_thresh": 0.03,
+        "unsat_v_thresh": 0.15,
+        "unsat_p_a_thresh": 0.05,
+        "unsat_z_a_thresh": 1.5,
+        "temporal_nms_sec": 1.5
+      },
+      "retrieval_16f": {
+        "elapsed_sec": 829.0,
+        "n": 1000,
+        "stage1": {
+          "R@1": 35.2,
+          "R@5": 57.5,
+          "R@10": 69.0,
+          "R@50": 87.7,
+          "R@100": 93.0,
+          "R@200": 96.8
+        },
+        "stage2": {
+          "R@1": 35.4,
+          "R@5": 57.4,
+          "R@10": 68.5,
+          "R@50": 86.7,
+          "R@100": 92.3,
+          "R@200": 96.8
+        },
+        "UNSAT%": 0.0,
+        "headroom": {
+          "improved": 161,
+          "hurt": 87,
+          "tied": 752,
+          "missed_r1_total": 648,
+          "missed_r1_with_distractor_vmax_ge_050": 138
+        }
+      },
+      "r_std_16f": {
+        "R-Std@1": 36.2,
+        "R-Std@5": 57.4,
+        "R-Std@10": 68.5
+      },
+      "retrieval_4f": {
+        "elapsed_sec": 321.9,
+        "n": 1000,
+        "stage1": {
+          "R@1": 32.4,
+          "R@5": 57.1,
+          "R@10": 66.9,
+          "R@50": 86.8,
+          "R@100": 91.6,
+          "R@200": 95.7
+        },
+        "stage2": {
+          "R@1": 32.7,
+          "R@5": 57.2,
+          "R@10": 66.9,
+          "R@50": 86.4,
+          "R@100": 91.3,
+          "R@200": 95.7
+        },
+        "UNSAT%": 0.0,
+        "headroom": {
+          "improved": 148,
+          "hurt": 108,
+          "tied": 744,
+          "missed_r1_total": 676,
+          "missed_r1_with_distractor_vmax_ge_050": 99
+        }
+      },
+      "r_std_4f": {
+        "R-Std@1": 33.5,
+        "R-Std@5": 56.4,
+        "R-Std@10": 65.8
+      },
+      "counterfactual_200": {
+        "n": 200,
+        "clean_max_v": 0.2061,
+        "violated_max_v": 0.7149,
+        "score_drop_rate_pct": 93.5
+      },
+      "mcq_16f": {
+        "elapsed_sec": 237.3,
+        "n": 1000,
+        "independent": {
+          "original_order": {
+            "overall": 72.6,
+            "by_template": {
+              "hybrid": 69.87,
+              "negative": 62.32,
+              "positive": 85.97
+            }
+          },
+          "perm24_mean": {
+            "overall": 72.6,
+            "by_template": {
+              "hybrid": 69.87,
+              "negative": 62.32,
+              "positive": 85.97
+            }
+          }
+        },
+        "conditioned_all_options": {
+          "original_order": {
+            "overall": 79.7,
+            "by_template": {
+              "hybrid": 76.6,
+              "negative": 73.65,
+              "positive": 88.96
+            }
+          },
+          "perm24_mean": {
+            "overall": 79.7,
+            "by_template": {
+              "hybrid": 76.6,
+              "negative": 73.65,
+              "positive": 88.96
+            }
+          }
+        },
+        "conditioned_neg_only": {
+          "original_order": {
+            "overall": 79.2,
+            "by_template": {
+              "hybrid": 73.4,
+              "negative": 75.07,
+              "positive": 88.96
+            }
+          },
+          "perm24_mean": {
+            "overall": 79.2,
+            "by_template": {
+              "hybrid": 73.4,
+              "negative": 75.07,
+              "positive": 88.96
+            }
+          }
+        },
+        "conditioned_fallbacks": 0
+      },
+      "visual_dependence_controls": {
+        "control_n": 200,
+        "real": {
+          "independent_perm24": 72.0,
+          "conditioned_perm24": 83.5
+        },
+        "donor_5seed_mean": {
+          "independent_perm24": 27.6,
+          "conditioned_perm24": 29.2,
+          "seeds_ind": [
+            29.5,
+            27.0,
+            24.5,
+            28.0,
+            29.0
+          ],
+          "seeds_cond": [
+            34.5,
+            26.5,
+            25.5,
+            28.5,
+            31.0
+          ]
+        },
+        "zero": {
+          "independent_perm24": 20.0,
+          "conditioned_perm24": 22.75
+        }
+      },
+      "mcq_sensitivity_sweep": {
+        "base_params": {
+          "z0": 2.0,
+          "h_bonus": 0.08,
+          "lam": 0.45,
+          "w_max": 0.35
+        },
+        "sweeps": {
+          "neg_only_z0": [
+            {
+              "value": 1.6,
+              "overall": 71.6,
+              "hybrid": 71.79,
+              "negative": 55.52,
+              "positive": 88.36
+            },
+            {
+              "value": 2.0,
+              "overall": 72.6,
+              "hybrid": 69.87,
+              "negative": 62.32,
+              "positive": 85.97
+            },
+            {
+              "value": 2.4,
+              "overall": 72.3,
+              "hybrid": 67.31,
+              "negative": 65.72,
+              "positive": 83.88
+            }
+          ],
+          "hybrid_absence_bonus": [
+            {
+              "value": 0.0,
+              "overall": 72.0,
+              "hybrid": 66.67,
+              "negative": 63.17,
+              "positive": 86.27
+            },
+            {
+              "value": 0.04,
+              "overall": 72.4,
+              "hybrid": 68.59,
+              "negative": 62.61,
+              "positive": 86.27
+            },
+            {
+              "value": 0.08,
+              "overall": 72.6,
+              "hybrid": 69.87,
+              "negative": 62.32,
+              "positive": 85.97
+            },
+            {
+              "value": 0.12,
+              "overall": 72.4,
+              "hybrid": 70.19,
+              "negative": 62.04,
+              "positive": 85.37
+            }
+          ],
+          "lambda_penalty": [
+            {
+              "value": 0.35,
+              "overall": 72.9,
+              "hybrid": 70.51,
+              "negative": 62.61,
+              "positive": 85.97
+            },
+            {
+              "value": 0.45,
+              "overall": 72.6,
+              "hybrid": 69.87,
+              "negative": 62.32,
+              "positive": 85.97
+            },
+            {
+              "value": 0.55,
+              "overall": 72.7,
+              "hybrid": 69.87,
+              "negative": 62.61,
+              "positive": 85.97
+            },
+            {
+              "value": 0.7,
+              "overall": 72.2,
+              "hybrid": 68.91,
+              "negative": 62.04,
+              "positive": 85.97
+            }
+          ],
+          "forall_v_max_weight": [
+            {
+              "value": 0.2,
+              "overall": 72.7,
+              "hybrid": 69.87,
+              "negative": 62.61,
+              "positive": 85.97
+            },
+            {
+              "value": 0.35,
+              "overall": 72.6,
+              "hybrid": 69.87,
+              "negative": 62.32,
+              "positive": 85.97
+            },
+            {
+              "value": 0.5,
+              "overall": 72.3,
+              "hybrid": 69.23,
+              "negative": 62.04,
+              "positive": 85.97
+            },
+            {
+              "value": 0.8,
+              "overall": 72.4,
+              "hybrid": 69.55,
+              "negative": 61.76,
+              "positive": 86.27
+            }
+          ]
+        }
+      },
+      "paired_deltas_95ci": {
+        "vs_vitb16_v15_canonical": {
+          "ret16_s2_r1": {
+            "mean_delta": 0.005,
+            "ci95_low": -0.007,
+            "ci95_high": 0.017,
+            "n": 1000
+          },
+          "ret16_s2_r5": {
+            "mean_delta": 0.007,
+            "ci95_low": -0.007,
+            "ci95_high": 0.021,
+            "n": 1000
+          },
+          "mcq_ind_perm24": {
+            "mean_delta": 0.022,
+            "ci95_low": 0.006,
+            "ci95_high": 0.039,
+            "n": 1000
+          },
+          "mcq_cond_all_perm24": {
+            "mean_delta": 0.093,
+            "ci95_low": 0.069,
+            "ci95_high": 0.117,
+            "n": 1000
+          }
+        }
+      }
+    },
+    "vitb16_v16_final_s4_params": {
+      "config_id": "vitb16_v16_final_s4_params",
+      "clip_model_name": "ViT-B-16",
+      "patch_grid_size": 14,
+      "full_config": {
+        "clip_model_name": "ViT-B-16",
+        "clip_pretrained": "openai",
+        "qwen_gguf_path": null,
+        "device": "cuda",
+        "use_fp16": true,
+        "aspect_single_threshold": 1.15,
+        "tile_overlap_min": 0.22,
+        "patch_grid_size": 14,
+        "tile_input_size": 224,
+        "alpha_steer": 0.0,
+        "stage1_z_threshold": 1.0,
+        "residual_norm_min": 0.15,
+        "top_m_frames": 200,
+        "top_m_videos": 200,
+        "v_eval_per_video": 12,
+        "stage1_lb_static_fallback": true,
+        "stage1_prompt_fusion": true,
+        "mad_eps": 0.0001,
+        "mask_sigmoid_temp": 2.0,
+        "mask_z_shift": 1.5,
+        "mask_threshold": 0.5,
+        "dilation_weight": 0.75,
+        "dilation_steps": 2,
+        "fallback_cls_p_thresh": 0.1,
+        "ref_bank_size": 2000,
+        "ref_chunk_size": 500,
+        "min_neg_samples": 100,
+        "top_cls_trim_frac": 0.05,
+        "tau_p": 0.04,
+        "lambda_penalty": 0.55,
+        "dual_scale_global_cls": true,
+        "dual_scale_mode": "geom_mean",
+        "single_mad_eps": true,
+        "forall_v_max_weight": 0.5,
+        "neg_only_mode": "probit_reflect_centered",
+        "neg_only_z0": 2.0,
+        "hybrid_absence_bonus": 0.08,
+        "hybrid_gate_center": 1.0,
+        "hybrid_gate_scale": 1.0,
+        "retrieval_rank_fusion": true,
+        "prompt_z_fusion": true,
+        "stage2_batch_size": 128,
+        "naclip_spatial_smooth": true,
+        "auto_context_orthogonal": true,
+        "strict_primary_concept": true,
+        "temporal_motion_guard": true,
+        "temporal_static_delta_thresh": 0.03,
+        "unsat_v_thresh": 0.15,
+        "unsat_p_a_thresh": 0.05,
+        "unsat_z_a_thresh": 1.5,
+        "temporal_nms_sec": 1.5
+      },
+      "retrieval_16f": {
+        "elapsed_sec": 753.93,
+        "n": 1000,
+        "stage1": {
+          "R@1": 35.2,
+          "R@5": 57.5,
+          "R@10": 69.0,
+          "R@50": 87.7,
+          "R@100": 93.0,
+          "R@200": 96.8
+        },
+        "stage2": {
+          "R@1": 35.4,
+          "R@5": 57.4,
+          "R@10": 68.7,
+          "R@50": 86.4,
+          "R@100": 92.0,
+          "R@200": 96.8
+        },
+        "UNSAT%": 0.0,
+        "headroom": {
+          "improved": 174,
+          "hurt": 86,
+          "tied": 740,
+          "missed_r1_total": 648,
+          "missed_r1_with_distractor_vmax_ge_050": 142
+        }
+      },
+      "r_std_16f": {
+        "R-Std@1": 36.2,
+        "R-Std@5": 57.4,
+        "R-Std@10": 68.5
+      },
+      "counterfactual_200": {
+        "n": 200,
+        "clean_max_v": 0.2184,
+        "violated_max_v": 0.7259,
+        "score_drop_rate_pct": 93.0
+      },
+      "mcq_16f": {
+        "elapsed_sec": 127.65,
+        "n": 1000,
+        "independent": {
+          "original_order": {
+            "overall": 72.2,
+            "by_template": {
+              "hybrid": 68.91,
+              "negative": 62.04,
+              "positive": 85.97
+            }
+          },
+          "perm24_mean": {
+            "overall": 72.2,
+            "by_template": {
+              "hybrid": 68.91,
+              "negative": 62.04,
+              "positive": 85.97
+            }
+          }
+        },
+        "conditioned_all_options": {
+          "original_order": {
+            "overall": 79.7,
+            "by_template": {
+              "hybrid": 76.6,
+              "negative": 73.65,
+              "positive": 88.96
+            }
+          },
+          "perm24_mean": {
+            "overall": 79.7,
+            "by_template": {
+              "hybrid": 76.6,
+              "negative": 73.65,
+              "positive": 88.96
+            }
+          }
+        },
+        "conditioned_neg_only": {
+          "original_order": {
+            "overall": 78.6,
+            "by_template": {
+              "hybrid": 72.12,
+              "negative": 74.79,
+              "positive": 88.66
+            }
+          },
+          "perm24_mean": {
+            "overall": 78.6,
+            "by_template": {
+              "hybrid": 72.12,
+              "negative": 74.79,
+              "positive": 88.66
+            }
+          }
+        },
+        "conditioned_fallbacks": 0
+      },
+      "paired_deltas_95ci": {
+        "vs_vitb16_v15_canonical": {
+          "ret16_s2_r1": {
+            "mean_delta": 0.005,
+            "ci95_low": -0.007,
+            "ci95_high": 0.017,
+            "n": 1000
+          },
+          "ret16_s2_r5": {
+            "mean_delta": 0.007,
+            "ci95_low": -0.007,
+            "ci95_high": 0.021,
+            "n": 1000
+          },
+          "mcq_ind_perm24": {
+            "mean_delta": 0.018,
+            "ci95_low": 0.002,
+            "ci95_high": 0.034,
+            "n": 1000
+          },
+          "mcq_cond_all_perm24": {
+            "mean_delta": 0.093,
+            "ci95_low": 0.069,
+            "ci95_high": 0.117,
+            "n": 1000
+          }
+        }
+      }
+    },
+    "vitb32_v16_final_balanced": {
+      "config_id": "vitb32_v16_final_balanced",
+      "clip_model_name": "ViT-B-32",
+      "patch_grid_size": 7,
+      "full_config": {
+        "clip_model_name": "ViT-B-32",
+        "clip_pretrained": "openai",
+        "qwen_gguf_path": null,
+        "device": "cuda",
+        "use_fp16": true,
+        "aspect_single_threshold": 1.15,
+        "tile_overlap_min": 0.22,
+        "patch_grid_size": 7,
+        "tile_input_size": 224,
+        "alpha_steer": 0.0,
+        "stage1_z_threshold": 1.0,
+        "residual_norm_min": 0.15,
+        "top_m_frames": 200,
+        "top_m_videos": 200,
+        "v_eval_per_video": 12,
+        "stage1_lb_static_fallback": true,
+        "stage1_prompt_fusion": true,
+        "mad_eps": 0.0001,
+        "mask_sigmoid_temp": 2.0,
+        "mask_z_shift": 1.5,
+        "mask_threshold": 0.5,
+        "dilation_weight": 0.75,
+        "dilation_steps": 2,
+        "fallback_cls_p_thresh": 0.1,
+        "ref_bank_size": 2000,
+        "ref_chunk_size": 500,
+        "min_neg_samples": 100,
+        "top_cls_trim_frac": 0.05,
+        "tau_p": 0.035,
+        "lambda_penalty": 0.45,
+        "dual_scale_global_cls": true,
+        "dual_scale_mode": "geom_mean",
+        "single_mad_eps": true,
+        "forall_v_max_weight": 0.35,
+        "neg_only_mode": "probit_reflect_centered",
+        "neg_only_z0": 2.0,
+        "hybrid_absence_bonus": 0.08,
+        "hybrid_gate_center": 1.0,
+        "hybrid_gate_scale": 1.0,
+        "retrieval_rank_fusion": true,
+        "prompt_z_fusion": true,
+        "stage2_batch_size": 128,
+        "naclip_spatial_smooth": true,
+        "auto_context_orthogonal": true,
+        "strict_primary_concept": true,
+        "temporal_motion_guard": true,
+        "temporal_static_delta_thresh": 0.03,
+        "unsat_v_thresh": 0.15,
+        "unsat_p_a_thresh": 0.05,
+        "unsat_z_a_thresh": 1.5,
+        "temporal_nms_sec": 1.5
+      },
+      "retrieval_16f": {
+        "elapsed_sec": 781.48,
+        "n": 1000,
+        "stage1": {
+          "R@1": 32.3,
+          "R@5": 56.5,
+          "R@10": 66.9,
+          "R@50": 86.5,
+          "R@100": 91.5,
+          "R@200": 96.6
+        },
+        "stage2": {
+          "R@1": 32.1,
+          "R@5": 56.6,
+          "R@10": 66.5,
+          "R@50": 85.5,
+          "R@100": 90.9,
+          "R@200": 96.6
+        },
+        "UNSAT%": 0.0,
+        "headroom": {
+          "improved": 154,
+          "hurt": 88,
+          "tied": 758,
+          "missed_r1_total": 677,
+          "missed_r1_with_distractor_vmax_ge_050": 140
+        }
+      },
+      "r_std_16f": {
+        "R-Std@1": 32.1,
+        "R-Std@5": 55.7,
+        "R-Std@10": 66.8
+      },
+      "retrieval_4f": {
+        "elapsed_sec": 325.47,
+        "n": 1000,
+        "stage1": {
+          "R@1": 31.0,
+          "R@5": 53.7,
+          "R@10": 63.0,
+          "R@50": 85.3,
+          "R@100": 90.8,
+          "R@200": 95.5
+        },
+        "stage2": {
+          "R@1": 30.8,
+          "R@5": 53.8,
+          "R@10": 62.6,
+          "R@50": 84.9,
+          "R@100": 90.8,
+          "R@200": 95.5
+        },
+        "UNSAT%": 0.0,
+        "headroom": {
+          "improved": 132,
+          "hurt": 99,
+          "tied": 769,
+          "missed_r1_total": 690,
+          "missed_r1_with_distractor_vmax_ge_050": 97
+        }
+      },
+      "r_std_4f": {
+        "R-Std@1": 29.1,
+        "R-Std@5": 51.5,
+        "R-Std@10": 63.0
+      },
+      "counterfactual_200": {
+        "n": 200,
+        "clean_max_v": 0.1942,
+        "violated_max_v": 0.6951,
+        "score_drop_rate_pct": 90.0
+      },
+      "mcq_16f": {
+        "elapsed_sec": 196.08,
+        "n": 1000,
+        "independent": {
+          "original_order": {
+            "overall": 69.9,
+            "by_template": {
+              "hybrid": 64.74,
+              "negative": 60.91,
+              "positive": 84.18
+            }
+          },
+          "perm24_mean": {
+            "overall": 69.9,
+            "by_template": {
+              "hybrid": 64.74,
+              "negative": 60.91,
+              "positive": 84.18
+            }
+          }
+        },
+        "conditioned_all_options": {
+          "original_order": {
+            "overall": 75.5,
+            "by_template": {
+              "hybrid": 74.68,
+              "negative": 67.42,
+              "positive": 84.78
+            }
+          },
+          "perm24_mean": {
+            "overall": 75.5,
+            "by_template": {
+              "hybrid": 74.68,
+              "negative": 67.42,
+              "positive": 84.78
+            }
+          }
+        },
+        "conditioned_neg_only": {
+          "original_order": {
+            "overall": 75.4,
+            "by_template": {
+              "hybrid": 71.15,
+              "negative": 68.56,
+              "positive": 86.57
+            }
+          },
+          "perm24_mean": {
+            "overall": 75.4,
+            "by_template": {
+              "hybrid": 71.15,
+              "negative": 68.56,
+              "positive": 86.57
+            }
+          }
+        },
+        "conditioned_fallbacks": 0
+      },
+      "paired_deltas_95ci": {
+        "vs_vitb16_v15_canonical": {
+          "ret16_s2_r1": {
+            "mean_delta": -0.028,
+            "ci95_low": -0.051,
+            "ci95_high": -0.005,
+            "n": 1000
+          },
+          "ret16_s2_r5": {
+            "mean_delta": -0.001,
+            "ci95_low": -0.024,
+            "ci95_high": 0.022,
+            "n": 1000
+          },
+          "mcq_ind_perm24": {
+            "mean_delta": -0.005,
+            "ci95_low": -0.029,
+            "ci95_high": 0.019,
+            "n": 1000
+          },
+          "mcq_cond_all_perm24": {
+            "mean_delta": 0.051,
+            "ci95_low": 0.022,
+            "ci95_high": 0.079,
+            "n": 1000
+          }
+        }
+      }
+    }
+  }
+}

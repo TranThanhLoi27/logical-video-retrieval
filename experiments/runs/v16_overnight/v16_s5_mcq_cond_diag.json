@@ -1,0 +1,72 @@
+{
+  "config_id": "v16_s5_mcq_cond_diag",
+  "base_config": "v16_s4_stage2_cal",
+  "mcq_cond_diag": {
+    "track": "CANDIDATE-CONDITIONED DIAGNOSTIC \u2014 NOT POOL-INDEPENDENT",
+    "elapsed_sec": 53.49,
+    "n": 1000,
+    "fallback_count": 0,
+    "neg_only_replaced": {
+      "original_order": {
+        "overall": 79.1,
+        "by_template": {
+          "hybrid": 72.44,
+          "negative": 75.35,
+          "positive": 89.25
+        }
+      },
+      "perm24_mean": {
+        "overall": 79.1,
+        "by_template": {
+          "hybrid": 72.44,
+          "negative": 75.35,
+          "positive": 89.25
+        }
+      }
+    },
+    "all_options_replaced": {
+      "original_order": {
+        "overall": 80.5,
+        "by_template": {
+          "hybrid": 76.28,
+          "negative": 75.64,
+          "positive": 89.55
+        }
+      },
+      "perm24_mean": {
+        "overall": 80.5,
+        "by_template": {
+          "hybrid": 76.28,
+          "negative": 75.64,
+          "positive": 89.55
+        }
+      }
+    }
+  },
+  "paired_deltas_95ci": {
+    "neg_only_vs_s4": {
+      "mcq_perm24": {
+        "mean_delta": 0.085,
+        "ci95_low": 0.065,
+        "ci95_high": 0.105,
+        "n": 1000
+      }
+    },
+    "all_opt_vs_s4": {
+      "mcq_perm24": {
+        "mean_delta": 0.099,
+        "ci95_low": 0.076,
+        "ci95_high": 0.123,
+        "n": 1000
+      }
+    },
+    "neg_only_vs_v15": {
+      "mcq_perm24": {
+        "mean_delta": 0.087,
+        "ci95_low": 0.065,
+        "ci95_high": 0.11,
+        "n": 1000
+      }
+    }
+  }
+}

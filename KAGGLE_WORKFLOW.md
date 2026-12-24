@@ -63,3 +63,33 @@ This command downloads Kaggle outputs into `.tmp_kaggle_pull/`, verifies every a
 - `datasets/cache/preprocess_summary.json`
 - `datasets/negbench/data/evaluation data/videos/msr_vtt_retrieval_rephrased_llama.csv`
 - `datasets/negbench/data/evaluation data/videos/msr_vtt_mcq_rephrased_llama.csv`
+
+---
+
+## Step 4 — `v16_final` Multi-Backbone MSR-VTT & COCO 2017 Evaluation
+
+Two reuse-first Kaggle pipelines run directly on committed `method/` (`git_dirty: false`) without re-running `Qwen2.5-3B`:
+
+1. **Pipeline A — MSR-VTT Multi-Backbone (`thangtran07/mace-vr-negbench-msrvtt`, `--mode v16_final_eval`):**
+   - Evaluates `ViT-B-16` (`grid=14`, reused `msrvtt_refbank.pt`), `ViT-B-32` (`grid=7`), and `ViT-L-14` (`grid=16`, `stage2_batch_size=64`) across `4f` & `16f`.
+   - Entrypoint: `method/scripts/run_v16_final_eval.py` via `kaggle_bundle/kernel/run_mace_vr.py`.
+2. **Pipeline B — COCO 2017 (`thangtran07/mace-vr-negbench-coco`, `--mode coco_v16_eval`):**
+   - Mounts `thangtran07/mace-vr-method-code` and `thangtran07/mace-vr-coco-cache` (immutable `datasets/cache/coco_parsed_cache.jsonl` + NegBench COCO CSVs + optional `coco_refbank_*.pt`).
+   - Entrypoints: `method/scripts/build_coco_refbank.py` & `method/scripts/run_v16_coco_eval.py` via `kaggle_bundle/coco_kernel/run_mace_vr_coco.py`.
+
+```powershell
+# Upload code + COCO cache datasets
+python kaggle_bundle/prepare_bundle.py --upload-dataset
+python kaggle_bundle/prepare_bundle.py --upload-coco-cache-dataset
+
+# Launch & monitor MSR-VTT multi-backbone and COCO 2017 kernels
+python kaggle_bundle/prepare_bundle.py --push
+python kaggle_bundle/prepare_bundle.py --status
+python kaggle_bundle/prepare_bundle.py --push-coco
+python kaggle_bundle/prepare_bundle.py --status-coco
+
+# Pull lightweight results (and newly built COCO RefBanks once)
+python kaggle_bundle/prepare_bundle.py --pull-results --out-dir kaggle_results_v16_final_msrvtt
+python kaggle_bundle/prepare_bundle.py --pull-coco-results --out-dir kaggle_results_v16_final_coco
+python kaggle_bundle/prepare_bundle.py --pull-coco-cache
+```

@@ -30,6 +30,54 @@ Transcribed from canonical `origin/main` `README.md` and `RESEARCH_WORKLOG.md` (
 
 ---
 
+## 2b. Controlled Ledger Runs — `v16_overnight` (NegBench MSR-VTT, `N = 1,000`, `ViT-B/16` `16f`)
+
+- **Full Report:** [`experiments/reports/v16_overnight/REPORT.md`](reports/v16_overnight/REPORT.md)
+- **Raw Immutable JSON:** [`experiments/runs/v16_overnight/`](runs/v16_overnight/) (`commit=e927586757f9`, `dirty=false`, Kaggle kernel `thangtran07/mace-vr-negbench-msrvtt` v5)
+
+| `run_id` / Config | Stage 1 (`R@1 / R@5 / R@10`) | Stage 2 (`R@1 / R@5 / R@10`) | `R@200` | `UNSAT` | MCQ `Perm24` *(Pos / Hybrid / Neg)* | Report & Raw |
+|---|---|---:|---:|---:|---:|---|
+| `v16_overnight / v15_canonical` | `34.9 / 56.8 / 68.2` | `34.9 / 56.7 / 68.1` | `96.6` | `0.0%` | `70.4` *(84.18 / 66.67 / 60.62)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v15_canonical.json) |
+| `v16_overnight / v16_s1_bugfix` | `34.9 / 56.8 / 68.2` | `34.9 / 56.7 / 68.1` | `96.6` | `0.0%` | `70.4` *(84.18 / 66.67 / 60.62)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s1_bugfix.json) |
+| `v16_overnight / v16_s2_prompt` | `35.5 / 58.0 / 69.2` | `35.5 / 58.3 / 68.9` | `96.9` | `0.0%` | **`71.6`** *(85.97 / 67.95 / 61.19)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s2_prompt.json) |
+| `v16_overnight / v16_s3_neg_reflect` | `35.5 / 58.0 / 69.2` | `35.5 / 58.3 / 68.9` | `96.9` | `0.0%` | `71.2` *(90.45 / 71.79 / 52.41)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s3_neg_reflect.json) |
+| `v16_overnight / v16_s4_stage2_cal` | `35.5 / 58.0 / 69.2` | **`35.9 / 58.4 / 68.5`** | `96.9` | `0.0%` | `70.6` *(90.15 / 70.83 / 51.84)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s4_stage2_cal.json) |
+| `v16_overnight / v16_s4b_fisher` | `35.5 / 58.0 / 69.2` | `35.7 / 57.9 / 68.3` | `96.9` | `0.0%` | `69.7` *(90.75 / 69.87 / 49.58)* | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s4b_fisher.json) |
+| `v16_overnight / v16_s5_mcq_cond_diag` *(diag)* | — | — | — | — | `79.1` (`neg_only`) / **`80.5`** (`all_opt`) | [REPORT](reports/v16_overnight/REPORT.md) · [JSON](runs/v16_overnight/v16_s5_mcq_cond_diag.json) |
+
+*Stage-1 `two_view_mean_rank_fusion` diagnostic on `v16_s2_prompt`: **`R@1 = 37.1%`**, `R@5 = 58.2%`, `R@10 = 69.1%`, `R@200 = 96.8%`.*
+
+---
+
+## 2c. Frozen Milestone Runs — `v16_final` (MSR-VTT Multi-Backbone & COCO 2017)
+
+- **Milestone Report:** [`experiments/reports/v16_final/REPORT.md`](reports/v16_final/REPORT.md) | **TA Slide Brief:** [`experiments/reports/v16_final/TA_SLIDE_BRIEF.md`](reports/v16_final/TA_SLIDE_BRIEF.md)
+- **Provenance:** `commit = 0321ef032fda7259c8188082fd3bb36547554cf7`, `git_dirty = false`, `method_bundle_sha256 = 34d6a1737dbf5ac7e9738f3fdb5e3b16933928d7ed4b35f5984422d096821ace`
+- **Official Selected Configuration:** **`vitb16_v16_final_balanced`** (`tau_p=0.035`, `lambda_penalty=0.45`, `forall_v_max_weight=0.35`, `neg_only_mode="probit_reflect_centered"`, `neg_only_z0=2.0`, `hybrid_absence_bonus=0.08`, `alpha_steer=0.0`, `dual_scale_mode="geom_mean"`).
+- **Deferred Backbone:** `ViT-L/14` (`16x16x768`) deferred to `v17` due to T4 `14.56 GiB` VRAM OOM in `calibration_bank.py:compute_patch_frame_max_null` (`dequantize_int8` allocating `1.10 GiB` with `12.66 GiB` held by PyTorch / frame-count-capped `_int8_gpu_cache`).
+
+### NegBench MSR-VTT (`N = 1,000`) — [`experiments/runs/v16_final_msrvtt/`](runs/v16_final_msrvtt/)
+
+| Config / Frames | Backbone | S1 `R@1 / R@5 / R@10` | S2 `R@1 / R@5 / R@10 / R@200` | `R-Std@1/5/10` | `CF-200` Drop | MCQ `Indep` *(Pos/Hyb/Neg)* | MCQ `Cond(All)` *(Pos/Hyb/Neg)* | `UNSAT` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `vitb16_v15_canonical_16f` (`16f`) | `ViT-B/16` | `34.9 / 56.8 / 68.2` | `34.9 / 56.7 / 68.1 / 96.6` | `35.1 / 56.2 / 67.2` | `92.0%` | `70.4` *(84.18/66.67/60.62)* | — | `0.0%` |
+| **`vitb16_v16_final_balanced` (`16f`, Official)** | **`ViT-B/16`** | `35.2 / 57.5 / 69.0` | **`35.4 / 57.4 / 68.5 / 96.8`** | **`36.2 / 57.4 / 68.5`** | **`93.5%`** | **`72.6`** *(85.97/69.87/62.32)* | **`79.7`** *(88.96/76.60/73.65)* | `0.0%` |
+| `vitb16_v16_final_balanced` (`4f`) | `ViT-B/16` | `32.4 / 57.1 / 66.9` | `32.7 / 57.2 / 66.9 / 95.7` | `33.5 / 56.4 / 65.8` | — | — | — | `0.0%` |
+| `vitb16_v16_final_s4_params` (`16f`) | `ViT-B/16` | `35.2 / 57.5 / 69.0` | `35.4 / 57.4 / 68.7 / 96.8` | `36.2 / 57.4 / 68.5` | `93.0%` | `72.2` *(85.97/68.91/62.04)* | `79.7` *(88.96/76.60/73.65)* | `0.0%` |
+| `vitb32_v16_final_balanced` (`16f`) | `ViT-B/32` | `32.3 / 56.5 / 66.9` | `32.1 / 56.6 / 66.5 / 96.6` | `32.1 / 55.7 / 66.8` | `90.0%` | `69.9` *(84.18/64.74/60.91)* | `75.5` *(84.78/74.68/67.42)* | `0.0%` |
+| `vitb32_v16_final_balanced` (`4f`) | `ViT-B/32` | `31.0 / 53.7 / 63.0` | **`30.8 / 53.8 / 62.6 / 95.5`** | `29.1 / 51.5 / 63.0` | — | — | — | `0.0%` |
+
+### NegBench COCO 2017 (`val2017`, `5,000` Ret / `5,914` MCQ) — [`experiments/runs/v16_final_coco/`](runs/v16_final_coco/)
+
+*(Zero-leakage RefBanks: `excluded_val2017_count = 5000`, `overlap = 0`, `num_clips = 2000`, `has_real_captions = true`. Cache hit rate: `100.0%` across `5,000` retrieval + `23,656` MCQ options, `0` heuristic misses.)*
+
+| Config | Backbone | S1 `R@1 / R@5 / R@10` | S2 `R@1 / R@5 / R@10 / R@100` | `R-Std@1/5/10` | MCQ `Indep` *(Pos/Hyb/Neg)* | `NegViol↓` (Indep) | MCQ `Cond(All)` *(Pos/Hyb/Neg)* | `UNSAT` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `coco_vitb32_v16_final` | `ViT-B/32` | `29.74 / 54.10 / 65.14` | `29.82 / 54.22 / 65.22 / 95.78` | `29.80 / 54.34 / 66.48` | `68.38` *(77.51/60.34/67.11)* | `32.89%` | `77.60` *(86.81/73.01/72.51)* | `0.52%` |
+| `coco_vitb16_v16_final` | `ViT-B/16` | `31.70 / 56.38 / 66.92` | `31.92 / 56.28 / 66.92 / 96.06` | `32.54 / 56.56 / 67.38` | `70.07` *(79.13/63.22/67.59)* | `32.41%` | `78.47` *(86.22/74.65/74.17)* | `0.52%` |
+
+---
+
 ## 3. Fair Same-Frame Baseline Comparison (`4f` vs. `16f`, NegBench MSR-VTT Retrieval, $N = 1,000$)
 
 | Method / Model | Backbone | Tuned Weights? | `4f-Neg` (`R@1 / R@5 / R@10`) | `16f-Neg` (`R@1 / R@5 / R@10`) | `16f-Std` (`R@1 / R@5`) |

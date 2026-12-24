@@ -438,6 +438,485 @@ class TestMACEVRMath(unittest.TestCase):
                 self.assertAlmostEqual(bpa[idx_f], spa, places=4)
                 self.assertAlmostEqual(bza[idx_f], sza, places=4)
 
+    def test_v16_stage1_lb_static_fallback(self):
+        from method.config import NegationConstraint, ParsedQuery
+        from method.scoring_pipeline import stage1_rank_frames
+
+        d = 16
+        e_A = torch.zeros(d); e_A[0] = 1.0
+        e_B = torch.zeros(d); e_B[1] = 1.0
+        cls_feats = [F.normalize(torch.tensor([[0.8, 0.6] + [0.0] * (d - 2)]), dim=-1)]
+        c_vecs = [
+            {
+                "r_vecs": [e_B],
+                "cls_stats": [(0.0, 0.1)],
+                "lb_vecs": [],
+                "lb_stats": [],
+            }
+        ]
+        for scope in ("micro_temporal", "hybrid_AND"):
+            pq = ParsedQuery(
+                raw_query=f"A man, no running ({scope})",
+                A="a man",
+                constraints=[NegationConstraint(B_k="running", scope_k=scope)],
+            )
+            # v15 default produces -1e4 sentinel when lb_feats_all is None
+            cfg_v15 = MACEConfig(device="cpu", use_fp16=False, stage1_lb_static_fallback=False)
+            _, zk_v15, _ = stage1_rank_frames(cls_feats, None, pq, e_A, c_vecs, cfg_v15)
+            self.assertLessEqual(float(zk_v15[0, 0]), -1e3)
+
+            # v16 fallback produces finite non--1e4 Z-score from static CLIP [CLS]
+            cfg_v16 = MACEConfig(device="cpu", use_fp16=False, stage1_lb_static_fallback=True)
+            _, zk_v16, _ = stage1_rank_frames(cls_feats, None, pq, e_A, c_vecs, cfg_v16)
+            self.assertTrue(np.isfinite(zk_v16[0, 0]))
+            self.assertAlmostEqual(float(zk_v16[0, 0]), 6.0, places=4)
+
+    def test_v16_probit_reflect_monotonic_and_scale(self):
+        from method.scoring_pipeline import probit_from_p
+
+        ps = [0.001, 0.005, 0.02, 0.03, 0.031, 0.10, 0.50, 0.90]
+        zs = [probit_from_p(p) for p in ps]
+        # Strictly decreasing in p
+        for i in range(len(zs) - 1):
+            self.assertGreater(zs[i], zs[i + 1])
+        # Key reference landmarks
+        self.assertAlmostEqual(probit_from_p(0.001), 3.0902, places=3)
+        self.assertAlmostEqual(probit_from_p(0.50), 0.0, places=5)
+        self.assertAlmostEqual(probit_from_p(0.90), -1.2816, places=3)
+        # Continuous across tau_p (no cliff between 0.03 and 0.031)
+        self.assertLess(abs(probit_from_p(0.03) - probit_from_p(0.031)), 0.05)
+
+        # Clean pure-negation (p~0.5) outscores violated (p~0.005) on 0.20*z scale
+        z0 = 2.0
+        s_clean = 0.20 * max(-5.0, min(5.0, z0 - probit_from_p(0.50)))
+        s_viol = 0.20 * max(-5.0, min(5.0, z0 - probit_from_p(0.005)))
+        self.assertAlmostEqual(s_clean, 0.40, places=4)
+        self.assertGreater(s_clean, s_viol)
+        self.assertLess(s_viol, 0.0)
+
+    def test_v16_fisher_dual_scale_exact(self):
+        import math
+        from method.scoring_pipeline import combine_dual_scale_p, combine_dual_scale_p_batch
+
+        p_f, p_min_f = combine_dual_scale_p(0.1, 0.1, 1000, 1000, l_k=1, mode="fisher")
+        expected = 0.01 * (1.0 - math.log(0.01))
+        self.assertAlmostEqual(p_f, expected, places=6)
+        self.assertAlmostEqual(p_f, 0.0560517, places=5)
+
+        # Exact match with batched tensor helper
+        p_fb, p_min_fb = combine_dual_scale_p_batch(
+            torch.tensor([0.1, 0.5]), torch.tensor([0.1, 0.2]), 1000, 1000, l_k=1, mode="fisher"
+        )
+        self.assertAlmostEqual(float(p_fb[0].item()), p_f, places=6)
+        self.assertAlmostEqual(p_min_fb, p_min_f, places=8)
+        p_f2, _ = combine_dual_scale_p(0.5, 0.2, 1000, 1000, l_k=1, mode="fisher")
+        self.assertAlmostEqual(float(p_fb[1].item()), p_f2, places=6)
+
+        # geom_mean preserves exact v15 sqrt(p1*p2)
+        p_g, _ = combine_dual_scale_p(0.04, 0.25, 1000, 1000, l_k=1, mode="geom_mean")
+        self.assertAlmostEqual(p_g, 0.10, places=6)
+
+        # patch_only ignores p_cls
+        p_po, p_min_po = combine_dual_scale_p(0.07, 0.99, 1000, 1000, l_k=2, mode="patch_only")
+        self.assertAlmostEqual(p_po, 0.14, places=6)
+        self.assertAlmostEqual(p_min_po, 2.0 / 1001.0, places=6)
+
+    def test_v16_hybrid_sigmoid_bonus_and_forall_weight(self):
+        import math
+        from method.scoring_pipeline import aggregate_video_score
+
+        # forall_v_max_weight interpolates smoothly between 0.2 and 1.0
+        s_w02 = aggregate_video_score([1.0, 1.0], [1.0, 0.0], True, mode="forall", lambda_penalty=0.5, forall_v_max_weight=0.2)
+        s_w05 = aggregate_video_score([1.0, 1.0], [1.0, 0.0], True, mode="forall", lambda_penalty=0.5, forall_v_max_weight=0.5)
+        s_w10 = aggregate_video_score([1.0, 1.0], [1.0, 0.0], True, mode="forall", lambda_penalty=0.5, forall_v_max_weight=1.0)
+        self.assertAlmostEqual(s_w02, 0.90, places=5)
+        self.assertAlmostEqual(s_w05, 0.75, places=5)
+        self.assertAlmostEqual(s_w10, 0.50, places=5)
+        self.assertGreater(s_w02, s_w05)
+        self.assertGreater(s_w05, s_w10)
+
+        # Hybrid sigmoid bonus rewards high z_A clean video, suppresses when z_A is low,
+        # and NEVER suppresses violation penalty when v_agg is high
+        def calc_bonus(z_a: float, z_ev: float, bonus: float = 0.08, z0: float = 2.0) -> float:
+            g_a = 1.0 / (1.0 + math.exp(-(z_a - 1.0)))
+            margin = max(0.0, min(1.0, (z0 - z_ev) / z0))
+            return bonus * g_a * margin
+
+        b_high_clean = calc_bonus(z_a=3.0, z_ev=0.0)
+        b_low_clean = calc_bonus(z_a=-1.0, z_ev=0.0)
+        b_high_viol = calc_bonus(z_a=3.0, z_ev=2.5)
+        self.assertGreater(b_high_clean, 0.06)
+        self.assertLess(b_low_clean, 0.015)
+        self.assertAlmostEqual(b_high_viol, 0.0, places=6)
+
+        sc_clean = aggregate_video_score([0.6, 0.6], [0.0, 0.0], True, mode="forall", lambda_penalty=0.55, forall_v_max_weight=0.5, hybrid_bonus=b_high_clean)
+        sc_viol = aggregate_video_score([0.6, 0.6], [0.9, 0.9], True, mode="forall", lambda_penalty=0.55, forall_v_max_weight=0.5, hybrid_bonus=b_high_viol)
+        self.assertGreater(sc_clean - sc_viol, 0.55)
+
+        # Pure negation override uses forall_v_max_weight smoothly instead of hard max_t
+        pn_override = aggregate_video_score([0.0, 0.0], [1.0, 0.0], False, mode="forall", lambda_penalty=0.5, forall_v_max_weight=0.5, s_neg_only_override=0.4)
+        self.assertAlmostEqual(pn_override, 0.4 - 0.5 * 0.5, places=5)
+
+    def test_v16_single_frame_batch_equivalence(self):
+        from method.calibration_bank import CalibrationRefBank, quantize_int8
+        from method.config import NegationConstraint, ParsedQuery
+        from method.pipeline import FrameItem, MACEVRPipeline
+
+        d = 64
+        n_ref = 110
+        rng = np.random.RandomState(23)
+        cls_raw = rng.randn(n_ref, 1, d).astype(np.float32) * 0.1
+        cls_raw /= np.linalg.norm(cls_raw, axis=-1, keepdims=True)
+        cls_q, cls_s = quantize_int8(cls_raw)
+
+        patch_raw = rng.randn(n_ref, 196, d).astype(np.float32) * 0.1
+        patch_raw /= np.linalg.norm(patch_raw, axis=-1, keepdims=True)
+        p_q, p_s = quantize_int8(patch_raw)
+
+        bank = CalibrationRefBank(
+            captions=[""] * n_ref,
+            patch_q=torch.from_numpy(p_q),
+            patch_scale=torch.from_numpy(p_s),
+            patch_valid_len=torch.full((n_ref,), 196, dtype=torch.int32),
+            cls_q=torch.from_numpy(cls_q),
+            cls_scale=torch.from_numpy(cls_s),
+            cls_valid_len=torch.ones(n_ref, dtype=torch.int32),
+            min_neg_samples=100,
+        )
+
+        class DummyExt:
+            device = torch.device("cpu")
+            def encode_text(self, texts):
+                out = []
+                for t in texts:
+                    v = torch.zeros(d)
+                    tl = t.lower()
+                    if "man" in tl:
+                        v[2] = 1.0
+                    elif "hat" in tl:
+                        v[1] = 1.0
+                    else:
+                        v[0] = 1.0
+                    out.append(v)
+                return torch.stack(out, dim=0)
+
+        cfg = MACEConfig(
+            device="cpu",
+            use_fp16=False,
+            stage1_lb_static_fallback=True,
+            stage1_prompt_fusion=True,
+            single_mad_eps=True,
+            dual_scale_mode="fisher",
+            forall_v_max_weight=0.50,
+            neg_only_mode="probit_reflect",
+            neg_only_z0=2.0,
+            hybrid_absence_bonus=0.08,
+            tau_p=0.040,
+            lambda_penalty=0.55,
+        )
+        pipe = MACEVRPipeline(cfg, DummyExt(), bank)
+        vor = np.ones((1, 14, 14), dtype=bool)
+        torch.manual_seed(7)
+        f0 = FrameItem(
+            video_id="va", frame_idx=0, timestamp=0.5,
+            cls_feats=F.normalize(torch.tensor([[0.9, 0.2] + [0.0] * (d - 2)]), dim=-1),
+            patch_feats=F.normalize(torch.randn(1, 14, 14, d) * 0.05 + torch.eye(d)[0], dim=-1),
+            vor_mask=vor,
+        )
+        f1 = FrameItem(
+            video_id="vb", frame_idx=0, timestamp=1.0,
+            cls_feats=F.normalize(torch.tensor([[0.2, 0.9] + [0.0] * (d - 2)]), dim=-1),
+            patch_feats=F.normalize(torch.zeros(1, 14, 14, d) + torch.eye(d)[1] + 0.4 * torch.eye(d)[2], dim=-1),
+            vor_mask=vor,
+        )
+
+        queries = [
+            ParsedQuery(raw_query="No hat", A="", constraints=[NegationConstraint(B_k="hat")]),
+            ParsedQuery(
+                raw_query="A man without a hat",
+                A="a man",
+                constraints=[NegationConstraint(B_k="hat", H_k=["man"], rel_k="co_object")],
+            ),
+            ParsedQuery(raw_query="No hat globally", A="", constraints=[NegationConstraint(B_k="hat", rel_k="global")]),
+        ]
+        for pq in queries:
+            ea, ast_, cvs = pipe._prepare_query_vectors(pq)
+            bsc, bvt, bpa, bza, bmp = pipe.score_frames_stage2_batch_detailed(
+                [0, 1], [f0, f1], pq, ea, ast_, cvs, batch_size=2
+            )
+            for idx_f, fr in enumerate([f0, f1]):
+                ssc, svt, spa, sza = pipe.score_single_frame_stage2(fr, pq, ea, ast_, cvs)
+                self.assertAlmostEqual(bsc[idx_f], ssc, places=4)
+                self.assertAlmostEqual(bvt[idx_f], svt, places=4)
+                self.assertAlmostEqual(bpa[idx_f], spa, places=4)
+                self.assertAlmostEqual(bza[idx_f], sza, places=4)
+                self.assertGreaterEqual(bmp[idx_f], 0.0)
+                self.assertLessEqual(bmp[idx_f], 1.0)
+
+    def test_v16_final_blom_null_mean(self):
+        from method.scoring_pipeline import expected_top2_mean_blend_null
+
+        m1 = expected_top2_mean_blend_null(1)
+        m4 = expected_top2_mean_blend_null(4)
+        m12 = expected_top2_mean_blend_null(12)
+        m16 = expected_top2_mean_blend_null(16)
+        self.assertEqual(m1, 0.0)
+        self.assertGreaterEqual(m4, 0.30)
+        self.assertLessEqual(m4, 0.37)
+        self.assertGreaterEqual(m12, 0.65)
+        self.assertLessEqual(m12, 0.72)
+        self.assertLess(m1, m4)
+        self.assertLess(m4, m12)
+        self.assertLess(m12, m16)
+
+    def test_v16_final_probit_reflect_centered_zero_bias(self):
+        from method.scoring_pipeline import expected_top2_mean_blend_null, probit_from_p
+
+        # Uniform quantiles p_i = (i + 0.5) / 12 represent an exact H0 clean 12-frame sample
+        ps = [(i + 0.5) / 12.0 for i in range(12)]
+        zevs = [probit_from_p(p) for p in ps]
+        top2 = sorted(zevs, reverse=True)[:2]
+        z_ev_vid = 0.5 * (sum(top2) / len(top2)) + 0.5 * (sum(zevs) / len(zevs))
+        mu12 = expected_top2_mean_blend_null(12)
+        self.assertLess(abs(z_ev_vid - mu12), 0.15)
+        # Single-image COCO (T=1) has zero shift
+        self.assertEqual(expected_top2_mean_blend_null(1), 0.0)
+
+    def test_v16_final_retrieval_rank_fusion_and_single_video_continuity(self):
+        from method.calibration_bank import CalibrationRefBank, quantize_int8
+        from method.pipeline import FrameItem, MACEVRPipeline
+
+        d = 32
+        n_ref = 110
+        rng = np.random.RandomState(31)
+        cls_raw = rng.randn(n_ref, 1, d).astype(np.float32) * 0.1
+        cls_raw /= np.linalg.norm(cls_raw, axis=-1, keepdims=True)
+        cls_q, cls_s = quantize_int8(cls_raw)
+        patch_raw = rng.randn(n_ref, 196, d).astype(np.float32) * 0.1
+        patch_raw /= np.linalg.norm(patch_raw, axis=-1, keepdims=True)
+        p_q, p_s = quantize_int8(patch_raw)
+
+        bank = CalibrationRefBank(
+            captions=[""] * n_ref,
+            patch_q=torch.from_numpy(p_q),
+            patch_scale=torch.from_numpy(p_s),
+            patch_valid_len=torch.full((n_ref,), 196, dtype=torch.int32),
+            cls_q=torch.from_numpy(cls_q),
+            cls_scale=torch.from_numpy(cls_s),
+            cls_valid_len=torch.ones(n_ref, dtype=torch.int32),
+            min_neg_samples=100,
+        )
+
+        e_A = torch.zeros(d); e_A[0] = 1.0
+        e_A2 = F.normalize(torch.tensor([0.9, 0.0, 0.4] + [0.0] * (d - 3)), dim=0)
+        e_B = torch.zeros(d); e_B[1] = 1.0
+
+        class DualViewExt:
+            device = torch.device("cpu")
+            def encode_text(self, texts):
+                out = []
+                for t in texts:
+                    tl = t.lower()
+                    if "hat" in tl:
+                        out.append(e_B)
+                    elif tl.startswith("a photo of"):
+                        out.append(e_A2)
+                    else:
+                        out.append(e_A)
+                return torch.stack(out, dim=0)
+
+        vor = np.ones((1, 14, 14), dtype=bool)
+        f_gt = FrameItem(
+            video_id="gt", frame_idx=0, timestamp=0.5,
+            cls_feats=F.normalize(torch.tensor([[0.95, 0.0, 0.2] + [0.0] * (d - 3)]), dim=-1),
+            patch_feats=F.normalize(torch.zeros(1, 14, 14, d) + torch.eye(d)[0], dim=-1),
+            vor_mask=vor,
+        )
+        f_mid = FrameItem(
+            video_id="mid", frame_idx=0, timestamp=0.5,
+            cls_feats=F.normalize(torch.tensor([[0.5, 0.0, 0.1, 0.8] + [0.0] * (d - 4)]), dim=-1),
+            patch_feats=F.normalize(torch.zeros(1, 14, 14, d) + torch.eye(d)[0], dim=-1),
+            vor_mask=vor,
+        )
+        f_bad = FrameItem(
+            video_id="bad", frame_idx=0, timestamp=0.5,
+            cls_feats=F.normalize(torch.tensor([[0.7, 0.7, 0.0] + [0.0] * (d - 3)]), dim=-1),
+            patch_feats=F.normalize(torch.zeros(1, 14, 14, d) + torch.eye(d)[1], dim=-1),
+            vor_mask=vor,
+        )
+
+        cfg = MACEConfig.v16_final(device="cpu", use_fp16=False)
+        pipe = MACEVRPipeline(cfg, DualViewExt(), bank)
+
+        # Multi-video input produces rank-fused ordering with gt at rank 1
+        res_multi = pipe.retrieve_videos("A man walking, without a hat", [f_gt, f_mid, f_bad], mode="forall")
+        self.assertEqual(res_multi["ranked_videos"][0][0], "gt")
+
+        # Single-video MCQ input returns continuous calibrated scalar (NOT negative rank -1.0)
+        res_gt = pipe.retrieve_videos("A man walking, without a hat", [f_gt], mode="forall")
+        res_mid = pipe.retrieve_videos("A man walking, without a hat", [f_mid], mode="forall")
+        sc_gt = res_gt["ranked_videos"][0][1]
+        sc_mid = res_mid["ranked_videos"][0][1]
+        self.assertNotAlmostEqual(sc_gt, -1.0, places=3)
+        self.assertGreater(sc_gt, sc_mid)
+
+    def test_v16_final_score_mcq_options_both_modes(self):
+        from method.calibration_bank import CalibrationRefBank, quantize_int8
+        from method.config import infer_patch_grid_size
+        from method.pipeline import FrameItem, MACEVRPipeline
+
+        # Verify MACEConfig.v16_final() preset & infer_patch_grid_size
+        self.assertEqual(infer_patch_grid_size("ViT-B-32"), 7)
+        self.assertEqual(infer_patch_grid_size("ViT-B-16"), 14)
+        self.assertEqual(infer_patch_grid_size("ViT-L-14"), 16)
+        cfg_l14 = MACEConfig.v16_final(clip_model_name="ViT-L-14", device="cpu", use_fp16=False)
+        self.assertEqual(cfg_l14.patch_grid_size, 16)
+        self.assertEqual(cfg_l14.alpha_steer, 0.0)
+        self.assertEqual(cfg_l14.neg_only_mode, "probit_reflect_centered")
+        self.assertTrue(cfg_l14.retrieval_rank_fusion)
+        self.assertTrue(cfg_l14.prompt_z_fusion)
+
+        # Verify MACEConfig() defaults remain 100% canonical v15
+        cfg_v15 = MACEConfig()
+        self.assertEqual(cfg_v15.alpha_steer, 0.008)
+        self.assertEqual(cfg_v15.neg_only_mode, "v15_min_p")
+        self.assertFalse(cfg_v15.retrieval_rank_fusion)
+        self.assertFalse(cfg_v15.prompt_z_fusion)
+
+        d = 32
+        n_ref = 110
+        rng = np.random.RandomState(41)
+        cls_raw = rng.randn(n_ref, 1, d).astype(np.float32) * 0.1
+        cls_raw /= np.linalg.norm(cls_raw, axis=-1, keepdims=True)
+        cls_q, cls_s = quantize_int8(cls_raw)
+        patch_raw = rng.randn(n_ref, 196, d).astype(np.float32) * 0.1
+        patch_raw /= np.linalg.norm(patch_raw, axis=-1, keepdims=True)
+        p_q, p_s = quantize_int8(patch_raw)
+        bank = CalibrationRefBank(
+            captions=[""] * n_ref,
+            patch_q=torch.from_numpy(p_q),
+            patch_scale=torch.from_numpy(p_s),
+            patch_valid_len=torch.full((n_ref,), 196, dtype=torch.int32),
+            cls_q=torch.from_numpy(cls_q),
+            cls_scale=torch.from_numpy(cls_s),
+            cls_valid_len=torch.ones(n_ref, dtype=torch.int32),
+            min_neg_samples=100,
+        )
+
+        class OptExt:
+            device = torch.device("cpu")
+            def encode_text(self, texts):
+                out = []
+                for t in texts:
+                    v = torch.zeros(d)
+                    tl = t.lower()
+                    if "cat" in tl:
+                        v[1] = 1.0
+                    elif "dog" in tl:
+                        v[0] = 1.0
+                    else:
+                        v[2] = 1.0
+                    out.append(v)
+                return torch.stack(out, dim=0)
+
+        cfg = MACEConfig.v16_final(device="cpu", use_fp16=False)
+        pipe = MACEVRPipeline(cfg, OptExt(), bank)
+        vor = np.ones((1, 14, 14), dtype=bool)
+        img_single = [
+            FrameItem(
+                video_id="img0", frame_idx=0, timestamp=0.0,
+                cls_feats=F.normalize(torch.eye(d)[0:1], dim=-1),
+                patch_feats=F.normalize(torch.zeros(1, 14, 14, d) + torch.eye(d)[0], dim=-1),
+                vor_mask=vor,
+            )
+        ]
+        vid_multi = [
+            FrameItem(
+                video_id="vid0", frame_idx=k, timestamp=float(k),
+                cls_feats=F.normalize(torch.eye(d)[0:1], dim=-1),
+                patch_feats=F.normalize(torch.zeros(1, 14, 14, d) + torch.eye(d)[0], dim=-1),
+                vor_mask=vor,
+            )
+            for k in range(4)
+        ]
+        opts = [
+            "This image features a dog, with no cat.",
+            "This image features a cat, with no dog.",
+            "This image features a cat.",
+            "This image does not feature a dog.",
+        ]
+        for frames_case in (img_single, vid_multi):
+            out_ind = pipe.score_mcq_options(opts, frames_case, mcq_mode="independent")
+            out_cond = pipe.score_mcq_options(opts, frames_case, mcq_mode="conditioned", conditioned_scope="all_options")
+            self.assertEqual(len(out_ind["scores"]), 4)
+            self.assertEqual(len(out_cond["scores"]), 4)
+            self.assertEqual(int(np.argmax(out_ind["scores"])), 0)
+            self.assertEqual(int(np.argmax(out_cond["scores"])), 0)
+            self.assertFalse(out_cond["used_fallback"])
+
+    def test_v16_final_multibackbone_grid_sizes(self):
+        from method.calibration_bank import CalibrationRefBank, quantize_int8
+        from method.pipeline import FrameItem, MACEVRPipeline
+
+        for model_name, grid, dim in [
+            ("ViT-B-32", 7, 512),
+            ("ViT-B-16", 14, 512),
+            ("ViT-L-14", 16, 768),
+        ]:
+            n_patch = grid * grid
+            n_ref = 105
+            rng = np.random.RandomState(51 + grid)
+            cls_raw = rng.randn(n_ref, 1, dim).astype(np.float32) * 0.05
+            cls_raw /= np.linalg.norm(cls_raw, axis=-1, keepdims=True)
+            cls_q, cls_s = quantize_int8(cls_raw)
+            patch_raw = rng.randn(n_ref, n_patch, dim).astype(np.float32) * 0.05
+            patch_raw /= np.linalg.norm(patch_raw, axis=-1, keepdims=True)
+            p_q, p_s = quantize_int8(patch_raw)
+            bank = CalibrationRefBank(
+                captions=[""] * n_ref,
+                patch_q=torch.from_numpy(p_q),
+                patch_scale=torch.from_numpy(p_s),
+                patch_valid_len=torch.full((n_ref,), n_patch, dtype=torch.int32),
+                cls_q=torch.from_numpy(cls_q),
+                cls_scale=torch.from_numpy(cls_s),
+                cls_valid_len=torch.ones(n_ref, dtype=torch.int32),
+                min_neg_samples=100,
+                patch_grid_size=grid,
+            )
+
+            class BBExt:
+                device = torch.device("cpu")
+                def __init__(self, d_out: int) -> None:
+                    self._d = d_out
+                def encode_text(self, texts):
+                    out = []
+                    for t in texts:
+                        v = torch.zeros(self._d)
+                        v[1 if "hat" in t.lower() else 0] = 1.0
+                        out.append(v)
+                    return torch.stack(out, dim=0)
+
+            cfg = MACEConfig.v16_final(clip_model_name=model_name, device="cpu", use_fp16=False)
+            self.assertEqual(cfg.patch_grid_size, grid)
+            pipe = MACEVRPipeline(cfg, BBExt(dim), bank)
+            vor = np.ones((1, grid, grid), dtype=bool)
+            e0 = torch.zeros(dim); e0[0] = 1.0
+            e1 = torch.zeros(dim); e1[1] = 1.0
+            fr_gt = FrameItem(
+                video_id=f"gt_{grid}", frame_idx=0, timestamp=0.0,
+                cls_feats=e0.unsqueeze(0),
+                patch_feats=torch.zeros(1, grid, grid, dim) + e0,
+                vor_mask=vor,
+            )
+            fr_bad = FrameItem(
+                video_id=f"bad_{grid}", frame_idx=0, timestamp=0.0,
+                cls_feats=F.normalize(0.7 * e0 + 0.7 * e1, dim=0).unsqueeze(0),
+                patch_feats=torch.zeros(1, grid, grid, dim) + e1,
+                vor_mask=vor,
+            )
+            res = pipe.retrieve_videos("A person, without a hat", [fr_gt, fr_bad], mode="forall")
+            self.assertEqual(res["ranked_videos"][0][0], f"gt_{grid}")
+
 
 if __name__ == "__main__":
     unittest.main()
