@@ -150,8 +150,53 @@ python -m method.scripts.eval_negbench_msrvtt \
 
 ---
 
+## Verified Results on NegBench COCO 2017 (`val2017`, `N = 5,000` images)
+
+Zero-leakage evaluation of frozen **`MACE-VR v15`** (`0%` vision training; `RefBank` built from `2,000` `train2017` images + `captions_train2017.json`) vs. OpenAI CLIP and fine-tuned baselines using identical `val2017` splits (`25,013` `R-Neg`, `25,014` `R-Std`, `5,914` MCQ). Full provenance in [`experiments/runs/coco_v15_results.json`](experiments/runs/coco_v15_results.json) and [`experiments/EXPERIMENT_LEDGER.md`](experiments/EXPERIMENT_LEDGER.md).
+
+### Retrieval (`R-Neg` & `R-Std`, `5,000` images)
+
+| Method | Backbone | Fine-tuned? | `R-Neg@1` | `R-Neg@5` | `R-Neg@10` | `R-Std@1` | `R-Std@5` | `R-Std@10` | `UNSAT` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| OpenAI CLIP (`openai`) | `ViT-B/32` | No | `24.95%` | `47.98%` | `59.43%` | `30.38%` | `54.78%` | `66.11%` | — |
+| OpenAI CLIP (`openai`) | `ViT-B/16` | No | `27.07%` | `50.25%` | `61.32%` | `32.67%` | `57.76%` | `68.22%` | — |
+| OpenAI CLIP (`openai`) | `ViT-L/14` | No | `29.06%` | `52.32%` | `63.02%` | `35.36%` | `59.98%` | `70.18%` | — |
+| ConCLIP (`WACV 2025`) | `ViT-B/32` | Yes | `26.79%` | `51.17%` | `62.56%` | `30.30%` | `55.69%` | `66.99%` | — |
+| ConCLIP (`WACV 2025`) | `ViT-B/16` | Yes | `31.37%` | `55.64%` | `66.22%` | `34.16%` | `59.81%` | `70.20%` | — |
+| CLIP + CC12M-NegFull (`CVPR 2025`) | `ViT-B/32` | Yes (~70M) | `30.84%` | `55.78%` | `66.57%` | `33.49%` | `58.50%` | `69.20%` | — |
+| NegCLIP (`ICLR 2023`, *COCO FT*) | `ViT-B/32` | Yes | `39.88%` | `67.17%` | `77.32%` | `45.30%` | `72.44%` | `81.82%` | — |
+| NegCLIP + CC12M-NegFull (*COCO FT*) | `ViT-B/32` | Yes (~70M) | `41.21%` | `68.08%` | `78.24%` | `44.07%` | `71.37%` | `80.89%` | — |
+| `MACE-VR v15` (Stage 1) | `ViT-B/32` | No (Frozen) | `30.19%` | `54.94%` | `66.32%` | `31.22%` | `56.25%` | `67.55%` | — |
+| **`MACE-VR v15` (Stage 2)** | **`ViT-B/32`** | **No (Frozen)** | **`30.19%`** | **`54.93%`** | **`66.31%`** | **`31.22%`** | **`56.25%`** | **`67.55%`** | `0.45%` |
+| `MACE-VR v15` (Stage 1) | `ViT-B/16` | No (Frozen) | `32.31%` | `57.43%` | `67.87%` | `33.51%` | `58.57%` | `69.15%` | — |
+| **`MACE-VR v15` (Stage 2)** | **`ViT-B/16`** | **No (Frozen)** | **`32.34%`** | **`57.42%`** | **`67.87%`** | **`33.51%`** | **`58.57%`** | **`69.15%`** | `0.45%` |
+
+### MCQ (`4-choice`, `N = 5,914`)
+
+| Method | Backbone | Fine-tuned? | Overall | Positive (`2,032`) | Negative (`1,870`) | Hybrid (`2,012`) | `Neg Violation ↓` |
+|---|---|---:|---:|---:|---:|---:|---:|
+| OpenAI CLIP (`openai`) | `ViT-B/32` | No | `39.26%` | `69.14%` | `6.84%` | `39.21%` | `76.38%` |
+| OpenAI CLIP (`openai`) | `ViT-B/16` | No | `41.61%` | `72.74%` | `10.32%` | `39.26%` | `74.68%` |
+| OpenAI CLIP (`openai`) | `ViT-L/14` | No | `37.94%` | `62.30%` | `7.65%` | `41.50%` | `74.81%` |
+| ConCLIP (`WACV 2025`) | `ViT-B/32` | Yes | `23.84%` | `14.37%` | `33.48%` | `24.45%` | `71.20%` |
+| ConCLIP (`WACV 2025`) | `ViT-B/16` | Yes | `25.50%` | `17.32%` | `30.64%` | `28.98%` | `70.22%` |
+| NegCLIP (`ICLR 2023`, *COCO FT*) | `ViT-B/32` | Yes | `26.53%` | `47.24%` | `14.76%` | `16.55%` | `84.31%` |
+| CLIP + CC12M-NegFull (`CVPR 2025`) | `ViT-B/32` | Yes (~70M) | `55.01%` | `72.93%` | `33.90%` | `56.51%` | `54.38%` |
+| NegCLIP + CC12M-NegFull (*COCO FT*) | `ViT-B/32` | Yes (~70M) | `56.75%` | `80.07%` | `27.97%` | `59.94%` | `55.46%` |
+| **`MACE-VR v15` (Ours)** | **`ViT-B/32`** | **No (Frozen)** | **`62.83%`** | `65.75%` | **`75.72%`** | `47.91%` | **`38.69%`** |
+| **`MACE-VR v15` (Ours)** | **`ViT-B/16`** | **No (Frozen)** | **`65.47%`** | `69.73%` | **`77.86%`** | `49.65%` | **`36.76%`** |
+
+*Note on fairness & cache artifacts:* `NegCLIP` and `NegCLIP + CC12M-NegFull` are in-domain fine-tuned on COCO `train2017`, boosting their COCO retrieval while trailing frozen `MACE-VR v15` on NegBench COCO MCQ (`+6.08 pp` B/32, `+8.72 pp` B/16) and negative accuracy (`75.72% / 77.86%`). Large COCO cache artifacts (`coco_parsed_cache.jsonl` `11 MB`, `coco_refbank_vit-b-32.pt` `196.6 MB`, `coco_refbank_vit-b-16.pt` `773.1 MB`) are excluded from Git per `.gitignore` and CI hygiene policy (`< 5 MB`, no binaries) and should be distributed via Kaggle Dataset or Google Drive.
+
+---
+
 ## Repository Structure
 - `method/` — Core implementation (`config.py`, `method1_decomposer.py`, `tiling_voronoi.py`, `clearclip_extractor.py`, `calibration_bank.py`, `spatial_grounding.py`, `scoring_pipeline.py`, `pipeline.py`)
+- `method/scripts/` — Offline LLM decomposer (`preparse_queries.py`), RefBank builder (`build_msrvtt_refbank.py`), NegBench MSR-VTT runner (`eval_negbench_msrvtt.py`), and NegBench COCO 2017 runner (`eval_negbench_coco.py`)
+- `scripts/run_coco_baselines.py` — Standalone NegBench COCO 2017 baseline benchmark runner (OpenAI CLIP, NegCLIP, ConCLIP, and CC12M-NegFull Drive checkpoints)
+- `method/tests/test_method.py` — Unit tests (12/12 passing) verifying mathematical invariants, NACLIP smoothing, & parser guards
+- `kaggle_bundle/kernel/run_mace_vr.py` — Self-contained Kaggle GPU runner (`v15`)
+- `kaggle_bundle/baselines_kernel/run_baselines.py` — NegBench 4-frame vs 16-frame baseline comparison runner
 - `method/scripts/` — Offline LLM decomposer (`preparse_queries.py`), RefBank builders (`build_msrvtt_refbank.py`, `build_coco_refbank.py`), and evaluation runners (`eval_negbench_msrvtt.py`, `run_v16_overnight_eval.py`, `run_v16_final_eval.py`, `run_v16_coco_eval.py`)
 - `method/tests/test_method.py` — Unit tests (`22/22` passing) verifying mathematical invariants, NACLIP smoothing, Blom null centering, multi-backbone grid sizes, dual-mode MCQ, and parser guards
 - `kaggle_bundle/` — Reproducible Kaggle GPU runners (`kernel/run_mace_vr.py`, `coco_kernel/run_mace_vr_coco.py`, `baselines_kernel/run_baselines.py`)

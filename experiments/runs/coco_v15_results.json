@@ -1,0 +1,114 @@
+{
+  "run_id": "coco-v15-2026-12-23",
+  "date_utc": "2026-12-23T02:59:00Z",
+  "git_commit_or_bundle_hash": "b896bcb",
+  "dataset": "NegBench COCO 2017 (val2017)",
+  "split_size_N": 5000,
+  "config_snapshot": {
+    "clip_models": [
+      "ViT-B-32",
+      "ViT-B-16"
+    ],
+    "dual_scale_global_cls": true,
+    "naclip_spatial_smooth": true,
+    "auto_context_orthogonal": true,
+    "strict_primary_concept": true,
+    "refbank_source": "COCO train2017 + captions_train2017.json",
+    "refbank_num_clips": 2000,
+    "refbank_seed": 42,
+    "r_neg_queries": 25013,
+    "r_std_queries": 25014,
+    "mcq_rows": 5914
+  },
+  "parsed_cache_sha256": "stored-on-drive-pending-hash",
+  "refbank_sha256": "stored-on-drive-pending-hash",
+  "refbank_zero_leakage_verified": true,
+  "active_modalities": [
+    "ClearCLIP",
+    "NACLIP",
+    "AutoOrth",
+    "Fisher-Dual-Scale",
+    "Qwen2.5-3B-Instruct"
+  ],
+  "metrics": {
+    "baselines": {
+      "OpenAI-CLIP_ViT-B-32": {
+        "backbone": "ViT-B-32",
+        "tuned": false,
+        "R_Neg": {"R@1": 24.95, "R@5": 47.98, "R@10": 59.43, "N_queries": 25013},
+        "R_Std": {"R@1": 30.38, "R@5": 54.78, "R@10": 66.11, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 39.26, "positive": 69.14, "negative": 6.84, "hybrid": 39.21, "neg_violation": 76.38}
+      },
+      "OpenAI-CLIP_ViT-B-16": {
+        "backbone": "ViT-B-16",
+        "tuned": false,
+        "R_Neg": {"R@1": 27.07, "R@5": 50.25, "R@10": 61.32, "N_queries": 25013},
+        "R_Std": {"R@1": 32.67, "R@5": 57.76, "R@10": 68.22, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 41.61, "positive": 72.74, "negative": 10.32, "hybrid": 39.26, "neg_violation": 74.68}
+      },
+      "OpenAI-CLIP_ViT-L-14": {
+        "backbone": "ViT-L-14",
+        "tuned": false,
+        "R_Neg": {"R@1": 29.06, "R@5": 52.32, "R@10": 63.02, "N_queries": 25013},
+        "R_Std": {"R@1": 35.36, "R@5": 59.98, "R@10": 70.18, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 37.94, "positive": 62.30, "negative": 7.65, "hybrid": 41.50, "neg_violation": 74.81}
+      },
+      "ConCLIP_ViT-B-32": {
+        "backbone": "ViT-B-32",
+        "tuned": true,
+        "R_Neg": {"R@1": 26.79, "R@5": 51.17, "R@10": 62.56, "N_queries": 25013},
+        "R_Std": {"R@1": 30.30, "R@5": 55.69, "R@10": 66.99, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 23.84, "positive": 14.37, "negative": 33.48, "hybrid": 24.45, "neg_violation": 71.20}
+      },
+      "ConCLIP_ViT-B-16": {
+        "backbone": "ViT-B-16",
+        "tuned": true,
+        "R_Neg": {"R@1": 31.37, "R@5": 55.64, "R@10": 66.22, "N_queries": 25013},
+        "R_Std": {"R@1": 34.16, "R@5": 59.81, "R@10": 70.20, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 25.50, "positive": 17.32, "negative": 30.64, "hybrid": 28.98, "neg_violation": 70.22}
+      },
+      "CLIP_CC12M-NegFull_ViT-B-32": {
+        "backbone": "ViT-B-32",
+        "tuned": true,
+        "R_Neg": {"R@1": 30.84, "R@5": 55.78, "R@10": 66.57, "N_queries": 25013},
+        "R_Std": {"R@1": 33.49, "R@5": 58.50, "R@10": 69.20, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 55.01, "positive": 72.93, "negative": 33.90, "hybrid": 56.51, "neg_violation": 54.38}
+      },
+      "NegCLIP_ViT-B-32": {
+        "backbone": "ViT-B-32",
+        "tuned": true,
+        "R_Neg": {"R@1": 39.88, "R@5": 67.17, "R@10": 77.32, "N_queries": 25013},
+        "R_Std": {"R@1": 45.30, "R@5": 72.44, "R@10": 81.82, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 26.53, "positive": 47.24, "negative": 14.76, "hybrid": 16.55, "neg_violation": 84.31}
+      },
+      "NegCLIP_CC12M-NegFull_ViT-B-32": {
+        "backbone": "ViT-B-32",
+        "tuned": true,
+        "R_Neg": {"R@1": 41.21, "R@5": 68.08, "R@10": 78.24, "N_queries": 25013},
+        "R_Std": {"R@1": 44.07, "R@5": 71.37, "R@10": 80.89, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 56.75, "positive": 80.07, "negative": 27.97, "hybrid": 59.94, "neg_violation": 55.46}
+      }
+    },
+    "mace_vr_v15": {
+      "ViT-B-32": {
+        "backbone": "ViT-B-32",
+        "tuned": false,
+        "R_Neg_Stage1": {"R@1": 30.19, "R@5": 54.94, "R@10": 66.32, "N_queries": 25013},
+        "R_Neg_Stage2": {"R@1": 30.19, "R@5": 54.93, "R@10": 66.31, "UNSAT": 0.45, "N_queries": 25013},
+        "R_Std": {"R@1": 31.22, "R@5": 56.25, "R@10": 67.55, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 62.83, "positive": 65.75, "negative": 75.72, "hybrid": 47.91, "neg_violation": 38.69}
+      },
+      "ViT-B-16": {
+        "backbone": "ViT-B-16",
+        "tuned": false,
+        "R_Neg_Stage1": {"R@1": 32.31, "R@5": 57.43, "R@10": 67.87, "R@100": 95.71, "N_queries": 25013},
+        "R_Neg_Stage2": {"R@1": 32.34, "R@5": 57.42, "R@10": 67.87, "UNSAT": 0.45, "N_queries": 25013},
+        "R_Std": {"R@1": 33.51, "R@5": 58.57, "R@10": 69.15, "N_queries": 25014},
+        "MCQ": {"N": 5914, "overall": 65.47, "positive": 69.73, "negative": 77.86, "hybrid": 49.65, "neg_violation": 36.76}
+      }
+    }
+  },
+  "peak_vram_gb": 2.6,
+  "wall_clock_sec": 0,
+  "notes": "Evaluated on Google Colab L4/T4 using frozen MACE-VR v15 modules (0 lines modified in method/). Vectorized single-image fast path passed runtime equivalence assertion against pipeline.retrieve_videos (ViT-B-16 MCQ max diff = 9.81e-08). OpenAI CLIP ViT-B/32 matched published NegBench numbers (R-Neg@1 24.95% vs 25.0%; MCQ Overall 39.26% vs 39.2%; MCQ Neg 6.84% vs 6.6%). NegCLIP and NegCLIP+CC12M-NegFull were in-domain fine-tuned on COCO train2017, which boosts their COCO retrieval but leaves them far below MACE-VR v15 on NegBench COCO MCQ. Identical HF/Drive checkpoint duplicates (ConCLIP B/32 and NegCLIP B/32) are deduplicated. Cache files (coco_parsed_cache.jsonl 11 MB, coco_refbank_vit-b-32.pt 196.6 MB, coco_refbank_vit-b-16.pt 773.1 MB) remain off-Git per repository hygiene policy."
+}
