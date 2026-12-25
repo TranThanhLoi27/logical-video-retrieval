@@ -1,0 +1,155 @@
+{
+  "run_id": "voc2007_vitb32_v16_final",
+  "date_utc": "2026-12-24T16:44:59.129885+00:00",
+  "git_commit_or_bundle_hash": "c894a1cedc7c292bad4db349c943f6451af682dd",
+  "dataset": "NegBench VOC2007 MCQ (VOC2007_mcq_llama3.1_rephrased.csv)",
+  "split_size_N": 5031,
+  "config_snapshot": {
+    "clip_model_name": "ViT-B-32",
+    "clip_pretrained": "openai",
+    "qwen_gguf_path": null,
+    "device": "cuda",
+    "use_fp16": true,
+    "aspect_single_threshold": 1.15,
+    "tile_overlap_min": 0.22,
+    "patch_grid_size": 7,
+    "tile_input_size": 224,
+    "alpha_steer": 0.0,
+    "stage1_z_threshold": 1.0,
+    "residual_norm_min": 0.15,
+    "top_m_frames": 200,
+    "top_m_videos": 200,
+    "v_eval_per_video": 12,
+    "stage1_lb_static_fallback": true,
+    "stage1_prompt_fusion": true,
+    "mad_eps": 0.0001,
+    "mask_sigmoid_temp": 2.0,
+    "mask_z_shift": 1.5,
+    "mask_threshold": 0.5,
+    "dilation_weight": 0.75,
+    "dilation_steps": 2,
+    "fallback_cls_p_thresh": 0.1,
+    "ref_bank_size": 2000,
+    "ref_chunk_size": 500,
+    "min_neg_samples": 100,
+    "top_cls_trim_frac": 0.05,
+    "tau_p": 0.035,
+    "lambda_penalty": 0.45,
+    "dual_scale_global_cls": true,
+    "dual_scale_mode": "geom_mean",
+    "single_mad_eps": true,
+    "forall_v_max_weight": 0.35,
+    "neg_only_mode": "probit_reflect_centered",
+    "neg_only_z0": 2.0,
+    "hybrid_absence_bonus": 0.08,
+    "hybrid_gate_center": 1.0,
+    "hybrid_gate_scale": 1.0,
+    "retrieval_rank_fusion": true,
+    "prompt_z_fusion": true,
+    "stage2_batch_size": 128,
+    "naclip_spatial_smooth": true,
+    "auto_context_orthogonal": true,
+    "strict_primary_concept": true,
+    "temporal_motion_guard": true,
+    "temporal_static_delta_thresh": 0.03,
+    "unsat_v_thresh": 0.15,
+    "unsat_p_a_thresh": 0.05,
+    "unsat_z_a_thresh": 1.5,
+    "temporal_nms_sec": 1.5
+  },
+  "parsed_cache_sha256": "b1d42fe91ba89be4923edb5b897433401a52ae00a0f052f73b55050e00c5c389",
+  "refbank_sha256": "9837c7183af82747bd0d0aefc6b81dd4ec77126df8dcb00b9b685e6b98a2640b",
+  "refbank_zero_leakage_verified": true,
+  "active_modalities": [
+    "image_clearclip_voronoi",
+    "text_qwen2.5_decomposer"
+  ],
+  "metrics": {
+    "mcq": {
+      "n": 5031,
+      "elapsed_sec": 1143.85,
+      "independent": {
+        "n": 5031,
+        "original_order": {
+          "overall": 76.47,
+          "by_template": {
+            "hybrid": 78.05,
+            "negative": 72.14,
+            "positive": 84.75
+          }
+        },
+        "perm24_mean": {
+          "overall": 76.47,
+          "by_template": {
+            "hybrid": 78.05,
+            "negative": 72.14,
+            "positive": 84.75
+          }
+        },
+        "neg_violation_on_negative_gt_pct": 27.86,
+        "neg_violation_on_neg_and_hybrid_gt_pct": 24.83
+      },
+      "conditioned_all_options": {
+        "n": 5031,
+        "original_order": {
+          "overall": 80.22,
+          "by_template": {
+            "hybrid": 80.57,
+            "negative": 77.09,
+            "positive": 88.86
+          }
+        },
+        "perm24_mean": {
+          "overall": 80.22,
+          "by_template": {
+            "hybrid": 80.57,
+            "negative": 77.09,
+            "positive": 88.86
+          }
+        },
+        "neg_violation_on_negative_gt_pct": 22.91,
+        "neg_violation_on_neg_and_hybrid_gt_pct": 21.13
+      },
+      "conditioned_neg_only": {
+        "n": 5031,
+        "original_order": {
+          "overall": 80.78,
+          "by_template": {
+            "hybrid": 81.91,
+            "negative": 76.52,
+            "positive": 90.32
+          }
+        },
+        "perm24_mean": {
+          "overall": 80.78,
+          "by_template": {
+            "hybrid": 81.91,
+            "negative": 76.52,
+            "positive": 90.32
+          }
+        },
+        "neg_violation_on_negative_gt_pct": 23.48,
+        "neg_violation_on_neg_and_hybrid_gt_pct": 20.72
+      },
+      "conditioned_fallbacks": 0
+    },
+    "visual_dependence_controls": {
+      "control_n": 500,
+      "real": {
+        "independent_perm24": 78.0,
+        "conditioned_perm24": 81.0
+      },
+      "donor_5seed_mean": {
+        "independent_perm24": 27.88,
+        "conditioned_perm24": 36.52
+      },
+      "zero": {
+        "independent_perm24": 20.4,
+        "conditioned_perm24": 26.17
+      }
+    }
+  },
+  "peak_vram_gb": 2.023,
+  "wall_clock_sec": 1143.85,
+  "notes": "Strict train.txt-only VOC2007 RefBank (2,000/2,501), val.txt & test.txt untouched. Backbone=ViT-B-32."
+}

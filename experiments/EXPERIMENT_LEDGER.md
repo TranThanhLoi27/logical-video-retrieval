@@ -131,3 +131,27 @@ Run record: [`experiments/runs/coco_v15_results.json`](runs/coco_v15_results.jso
 | **`MACE-VR v15` (Ours)** | **`ViT-B/16`** | **No (Frozen)** | **`65.47%`** | `69.73%` | **`77.86%`** | `49.65%` | **`36.76%`** |
 
 *Note: `NegCLIP` and `NegCLIP + CC12M-NegFull` are fine-tuned directly on COCO `train2017` (in-domain), which explains their high COCO retrieval scores; however, on NegBench COCO MCQ, frozen `MACE-VR v15` outperforms every evaluated model (`+6.08 pp` B/32 and `+8.72 pp` B/16 over `NegCLIP + CC12M-NegFull`). Verified runtime equivalence check on `ViT-B/16` MCQ: `max diff = 9.81e-08`.*
+
+---
+
+## 5. NegBench PASCAL VOC2007 Image MCQ Benchmark (`test.txt`, `N = 5,031`)
+
+- **Full Report:** [`experiments/reports/v16_final_voc2007/REPORT.md`](reports/v16_final_voc2007/REPORT.md)
+- **Raw Immutable JSONs:** [`experiments/runs/v16_final_voc2007/`](runs/v16_final_voc2007/) (`commit = c894a1cedc7c292bad4db349c943f6451af682dd`, strict 3-way split: `RefBank = 2,000 / 2,501` strictly from `VOC2007 train.txt` with XML object captions; `val.txt = 2,510` untouched; `test.txt = 4,952` eval; `0` overlap; `parsed_cache_sha256 = b1d42fe91ba89be4...`, `100.0%` coverage).
+
+| Method | Backbone | Fine-tuned? | `Perm24` Indep | Positive (`682`) | Hybrid (`2,228`) | Negative (`2,121`) | `NegViol↓` (Neg) | `NegViol↓` (N+H) | `Cond(All)` Diag |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| OpenAI CLIP (`openai`) | `ViT-B/32` | No (Frozen) | `38.70%` | `82.55%` | `58.93%` | `3.35%` | `96.65%` | `68.18%` | — |
+| OpenAI CLIP (`openai`) | `ViT-B/16` | No (Frozen) | `38.14%` | `86.66%` | `55.79%` | `4.01%` | `95.99%` | `69.46%` | — |
+| OpenAI CLIP (`openai`) | `ViT-L/14` | No (Frozen) | `39.10%` | `79.18%` | `61.94%` | `2.22%` | `97.78%` | `67.19%` | — |
+| NegCLIP (`ICLR 2023`) | `ViT-B/32` | Yes | `31.23%` | `72.58%` | `43.72%` | `4.81%` | `95.19%` | `75.26%` | — |
+| ConCLIP (`WACV 2025`) | `ViT-B/32` | Yes | `38.06%` | `24.63%` | `56.69%` | `22.82%` | `77.18%` | `59.83%` | — |
+| ConCLIP (`WACV 2025`) | `ViT-B/16` | Yes | `34.90%` | `23.17%` | `55.43%` | `17.11%` | `82.89%` | `63.26%` | — |
+| CLIP + CC12M-NegFull (`CVPR 2025`) | `ViT-B/32` | Yes (~70M) | `60.64%` | `85.04%` | `80.25%` | `32.20%` | `67.80%` | `43.18%` | — |
+| NegCLIP + CC12M-NegFull (`CVPR 2025`) | `ViT-B/32` | Yes (~70M) | `58.86%` | `90.76%` | `83.98%` | `22.21%` | `77.79%` | `46.15%` | — |
+| `MACE-VR v15_canonical` (Ours) | `ViT-B/32` | No (Frozen) | `76.00%` | `75.95%` | `71.59%` | `80.65%` | `19.35%` | `23.99%` | `79.96%` |
+| **`MACE-VR v16_final` (Ours)** | **`ViT-B/32`** | **No (Frozen)** | **`76.47%`** | `84.75%` | `78.05%` | `72.14%` | `27.86%` | `24.83%` | `80.22%` |
+| `MACE-VR v15_canonical` (Ours) | `ViT-B/16` | No (Frozen) | **`78.92%`** | `80.21%` | `73.70%` | **`83.99%`** | **`16.01%`** | **`21.28%`** | `83.74%` |
+| **`MACE-VR v16_final` (Ours)** | **`ViT-B/16`** | **No (Frozen)** | **`78.77%`** | **`90.03%`** | `80.16%` | `73.69%` | `26.31%` | `22.99%` | **`84.24%`** |
+
+*Paired Bootstrap 95% CIs (`10,000` resamples, `seed=42`): `v16_final` vs. raw frozen OpenAI CLIP = **`+37.77 pp` `[+36.20, +39.34]`** (`ViT-B/32`) and **`+40.63 pp` `[+38.96, +42.24]`** (`ViT-B/16`). Visual-Dependence Controls (`N=500`, `v16_final`): `ViT-B/32` Real `78.00%` / Donor `27.88%` / Zero `20.40%` (`Indep`); `ViT-B/16` Real `81.80%` / Donor `29.16%` / Zero `20.40%` (`Indep`).*

@@ -1,0 +1,234 @@
+{
+  "openai_clip_vitb32": {
+    "config_id": "openai_clip_vitb32",
+    "name": "OpenAI CLIP (Backbone)",
+    "backbone": "ViT-B-32",
+    "tuned": "No (Frozen)",
+    "status": "ok",
+    "elapsed_sec": 13.54,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 38.7,
+        "by_template": {
+          "hybrid": 58.93,
+          "negative": 3.35,
+          "positive": 82.55
+        }
+      },
+      "perm24_mean": {
+        "overall": 38.7,
+        "by_template": {
+          "hybrid": 58.93,
+          "negative": 3.35,
+          "positive": 82.55
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 96.65,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 68.18
+    }
+  },
+  "openai_clip_vitb16": {
+    "config_id": "openai_clip_vitb16",
+    "name": "OpenAI CLIP (Backbone)",
+    "backbone": "ViT-B-16",
+    "tuned": "No (Frozen)",
+    "status": "ok",
+    "elapsed_sec": 22.58,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 38.14,
+        "by_template": {
+          "hybrid": 55.79,
+          "negative": 4.01,
+          "positive": 86.66
+        }
+      },
+      "perm24_mean": {
+        "overall": 38.14,
+        "by_template": {
+          "hybrid": 55.79,
+          "negative": 4.01,
+          "positive": 86.66
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 95.99,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 69.46
+    }
+  },
+  "openai_clip_vitl14": {
+    "config_id": "openai_clip_vitl14",
+    "name": "OpenAI CLIP (Backbone)",
+    "backbone": "ViT-L-14",
+    "tuned": "No (Frozen)",
+    "status": "ok",
+    "elapsed_sec": 138.36,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 39.1,
+        "by_template": {
+          "hybrid": 61.94,
+          "negative": 2.22,
+          "positive": 79.18
+        }
+      },
+      "perm24_mean": {
+        "overall": 39.1,
+        "by_template": {
+          "hybrid": 61.94,
+          "negative": 2.22,
+          "positive": 79.18
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 97.78,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 67.19
+    }
+  },
+  "negclip_vitb32": {
+    "config_id": "negclip_vitb32",
+    "name": "NegCLIP (ICLR 2023)",
+    "backbone": "ViT-B-32",
+    "tuned": "Yes",
+    "status": "ok",
+    "elapsed_sec": 48.83,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 31.23,
+        "by_template": {
+          "hybrid": 43.72,
+          "negative": 4.81,
+          "positive": 72.58
+        }
+      },
+      "perm24_mean": {
+        "overall": 31.23,
+        "by_template": {
+          "hybrid": 43.72,
+          "negative": 4.81,
+          "positive": 72.58
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 95.19,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 75.26
+    }
+  },
+  "conclip_vitb32": {
+    "config_id": "conclip_vitb32",
+    "name": "ConCLIP (WACV 2025)",
+    "backbone": "ViT-B-32",
+    "tuned": "Yes",
+    "status": "ok",
+    "elapsed_sec": 76.36,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 38.06,
+        "by_template": {
+          "hybrid": 56.69,
+          "negative": 22.82,
+          "positive": 24.63
+        }
+      },
+      "perm24_mean": {
+        "overall": 38.06,
+        "by_template": {
+          "hybrid": 56.69,
+          "negative": 22.82,
+          "positive": 24.63
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 77.18,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 59.83
+    }
+  },
+  "conclip_vitb16": {
+    "config_id": "conclip_vitb16",
+    "name": "ConCLIP (WACV 2025)",
+    "backbone": "ViT-B-16",
+    "tuned": "Yes",
+    "status": "ok",
+    "elapsed_sec": 77.13,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 34.9,
+        "by_template": {
+          "hybrid": 55.43,
+          "negative": 17.11,
+          "positive": 23.17
+        }
+      },
+      "perm24_mean": {
+        "overall": 34.9,
+        "by_template": {
+          "hybrid": 55.43,
+          "negative": 17.11,
+          "positive": 23.17
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 82.89,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 63.26
+    }
+  },
+  "clip_cc12m_negfull_vitb32": {
+    "config_id": "clip_cc12m_negfull_vitb32",
+    "name": "CLIP + CC12M-NegFull (CVPR 2025)",
+    "backbone": "ViT-B-32",
+    "tuned": "Yes (~70M)",
+    "status": "ok",
+    "elapsed_sec": 109.92,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 60.64,
+        "by_template": {
+          "hybrid": 80.25,
+          "negative": 32.2,
+          "positive": 85.04
+        }
+      },
+      "perm24_mean": {
+        "overall": 60.64,
+        "by_template": {
+          "hybrid": 80.25,
+          "negative": 32.2,
+          "positive": 85.04
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 67.8,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 43.18
+    }
+  },
+  "negclip_cc12m_negfull_vitb32": {
+    "config_id": "negclip_cc12m_negfull_vitb32",
+    "name": "NegCLIP + CC12M-NegFull (CVPR 2025)",
+    "backbone": "ViT-B-32",
+    "tuned": "Yes (~70M)",
+    "status": "ok",
+    "elapsed_sec": 110.22,
+    "mcq": {
+      "n": 5031,
+      "original_order": {
+        "overall": 58.86,
+        "by_template": {
+          "hybrid": 83.98,
+          "negative": 22.21,
+          "positive": 90.76
+        }
+      },
+      "perm24_mean": {
+        "overall": 58.86,
+        "by_template": {
+          "hybrid": 83.98,
+          "negative": 22.21,
+          "positive": 90.76
+        }
+      },
+      "neg_violation_on_negative_gt_pct": 77.79,
+      "neg_violation_on_neg_and_hybrid_gt_pct": 46.15
+    }
+  }
+}
