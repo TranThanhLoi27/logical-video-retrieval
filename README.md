@@ -190,6 +190,29 @@ Zero-leakage evaluation of frozen **`MACE-VR v15`** (`0%` vision training; `RefB
 
 ---
 
+## NegBench PASCAL VOC2007 MCQ (`test.txt`, `N = 5,031`)
+
+Strict 3-way split (`RefBank`: `2,000 / 2,501` strictly from `VOC2007 train.txt` with XML labels; `val.txt` `2,510` untouched; `test.txt` `4,952` eval, `0` overlap). Full report: [`experiments/reports/v16_final_voc2007/REPORT.md`](experiments/reports/v16_final_voc2007/REPORT.md).
+
+| Method | Backbone | Fine-tuned? | `Perm24` Indep | Positive (`682`) | Hybrid (`2,228`) | Negative (`2,121`) | `NegViol↓` (N+H) | `Cond(All)` Diag |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| OpenAI CLIP (`openai`) | `ViT-B/32` | No (Frozen) | `38.70%` | `82.55%` | `58.93%` | `3.35%` | `68.18%` | — |
+| OpenAI CLIP (`openai`) | `ViT-B/16` | No (Frozen) | `38.14%` | `86.66%` | `55.79%` | `4.01%` | `69.46%` | — |
+| OpenAI CLIP (`openai`) | `ViT-L/14` | No (Frozen) | `39.10%` | `79.18%` | `61.94%` | `2.22%` | `67.19%` | — |
+| NegCLIP (`ICLR 2023`) | `ViT-B/32` | Yes | `31.23%` | `72.58%` | `43.72%` | `4.81%` | `75.26%` | — |
+| ConCLIP (`WACV 2025`) | `ViT-B/32` | Yes | `38.06%` | `24.63%` | `56.69%` | `22.82%` | `59.83%` | — |
+| ConCLIP (`WACV 2025`) | `ViT-B/16` | Yes | `34.90%` | `23.17%` | `55.43%` | `17.11%` | `63.26%` | — |
+| CLIP + CC12M-NegFull (`CVPR 2025`) | `ViT-B/32` | Yes (~70M) | `60.64%` | `85.04%` | `80.25%` | `32.20%` | `43.18%` | — |
+| NegCLIP + CC12M-NegFull (`CVPR 2025`) | `ViT-B/32` | Yes (~70M) | `58.86%` | `90.76%` | `83.98%` | `22.21%` | `46.15%` | — |
+| `MACE-VR v15_canonical` (Ours) | `ViT-B/32` | No (Frozen) | `76.00%` | `75.95%` | `71.59%` | `80.65%` | `23.99%` | `79.96%` |
+| **`MACE-VR v16_final` (Ours)** | **`ViT-B/32`** | **No (Frozen)** | **`76.47%`** | `84.75%` | `78.05%` | `72.14%` | `24.83%` | `80.22%` |
+| `MACE-VR v15_canonical` (Ours) | `ViT-B/16` | No (Frozen) | **`78.92%`** | `80.21%` | `73.70%` | **`83.99%`** | **`21.28%`** | `83.74%` |
+| **`MACE-VR v16_final` (Ours)** | **`ViT-B/16`** | **No (Frozen)** | **`78.77%`** | **`90.03%`** | `80.16%` | `73.69%` | `22.99%` | **`84.24%`** |
+
+*Paired bootstrap 95% CIs (`10,000` resamples): frozen `MACE-VR v16_final` gains **`+37.77 pp` `[+36.20, +39.34]`** over OpenAI CLIP on `ViT-B/32` and **`+40.63 pp` `[+38.96, +42.24]`** on `ViT-B/16`, while beating `CLIP + CC12M-NegFull` (`~70M` pairs) by **`+15.83 pp`** on `ViT-B/32`.*
+
+---
+
 ## Repository Structure
 - `method/` — Core implementation (`config.py`, `method1_decomposer.py`, `tiling_voronoi.py`, `clearclip_extractor.py`, `calibration_bank.py`, `spatial_grounding.py`, `scoring_pipeline.py`, `pipeline.py`)
 - `method/scripts/` — Offline LLM decomposer (`preparse_queries.py`), RefBank builder (`build_msrvtt_refbank.py`), NegBench MSR-VTT runner (`eval_negbench_msrvtt.py`), and NegBench COCO 2017 runner (`eval_negbench_coco.py`)

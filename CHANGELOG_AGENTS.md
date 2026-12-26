@@ -186,3 +186,22 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no citation edits)
   - [x] `KAGGLE_WORKFLOW.md`
 - **Next Step:** Merge PR `#8` into `main` via Squash & Merge, sync local `main`, and handle stale/conflicting PR `#5` (`exp/coco-v15-eval`) transparently without silently discarding unique work.
+
+## Entry #8 — 2026-12-25 | `[EXP]` `[DOCS-SYNC]`
+- **Objective:** Archive full NegBench PASCAL VOC2007 4-choice MCQ evaluation (`N = 5,031`, `4,951` unique test images) comparing frozen `MACE-VR` (`v15_canonical` & `v16_final`, `ViT-B/32` & `ViT-B/16`) against raw frozen OpenAI CLIP (`ViT-B/32`, `ViT-B/16`, `ViT-L/14`) and all 5 canonical fine-tuned baselines (`NegCLIP`, `ConCLIP B/32 & B/16`, `CLIP + CC12M-NegFull`, `NegCLIP + CC12M-NegFull`) using strict `train.txt`-only zero-leakage RefBanks (`0` overlap with `val.txt` and `test.txt`), without modifying `method/*.py`.
+- **Exact File Diffs:**
+  - `method/*.py`: ZERO modifications (evaluates frozen `origin/main` commit `c894a1cedc7c292bad4db349c943f6451af682dd` verbatim).
+  - `experiments/runs/v16_final_voc2007/` (new): Archived 9 compact verified JSON/MD artifacts (`voc2007_v16_final_summary.json`, `voc2007_baselines_results.json`, `voc2007_mace_results.json`, `voc2007_vitb32_v15_canonical.json`, `voc2007_vitb32_v16_final.json`, `voc2007_vitb16_v15_canonical.json`, `voc2007_vitb16_v16_final.json`, `per_query_hits.json`, `voc2007_comparison_summary.md`; max file `0.48 MB`, zero binaries/CSVs).
+  - `experiments/reports/v16_final_voc2007/REPORT.md` (new): Standardized 6-section English report with 40-char commit SHA, full MCQ + bootstrap CI + visual-dependence control tables, mathematical diagnosis, and reusable decisions.
+  - `experiments/EXPERIMENT_LEDGER.md`: Added Section 5 indexing the NegBench VOC2007 MCQ results, CIs, controls, and report/run links.
+  - `README.md`: Added NegBench PASCAL VOC2007 MCQ comparison table linking `experiments/reports/v16_final_voc2007/REPORT.md`.
+- **Verification Results:**
+  - `scripts/audit_repo_consistency.py`: PASS (`0` violations)
+  - Schema check against `experiments/runs/schema.json`: PASS for all 4 MACE-VR run records (`voc2007_vitb{32,16}_v{15_canonical,16_final}.json`)
+  - Hygiene check: All added files `< 5 MB`, zero binaries/CSVs/secrets tracked.
+- **Sync Status:**
+  - [x] `README.md`
+  - [x] `experiments/EXPERIMENT_LEDGER.md`
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no new external citations)
+  - [ ] `KAGGLE_WORKFLOW.md` (N/A — Colab evaluation run, no Kaggle kernel change)
+- **Next Step:** Push `exp/9-voc2007-benchmark` to fork, open PR closing Issue `#9`, verify green `pr-gate.yml` CI (`governance-and-hygiene` and `unit-tests-cpu`), and await maintainer review/merge.
