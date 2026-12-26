@@ -11,7 +11,7 @@ Training-free implementation of **`MACE-VR v16_final`** (`vitb16_v16_final_balan
 * `spatial_grounding.py`: Per-patch `med/MAD` anchor normalization (`single_mad_eps=True`), 2-step 4-neighbor soft max-dilation (`0.75`), `NACLIP 3x3` smoothing, and two-branch fallback.
 * `scoring_pipeline.py`: Stage-1 Z-score retrieval (with static fallback when LanguageBind is absent), `probit_from_p`, Blom order-statistic null mean `expected_top2_mean_blend_null`, `combine_dual_scale_p` (`geom_mean` default), Floor-Adjusted Squared Hinge, Noisy-OR, video/image aggregation, Temporal NMS, and `UNSATISFIABLE` gating.
 * `pipeline.py`: End-to-end `MACEVRPipeline` with Auto-Context Orthogonalization (`e_b ⊥ e_A`), 2-view RefBank Z-score fusion, 2-view Stage-2 mean rank fusion, and official dual-mode `score_mcq_options()` (`independent` & `conditioned`).
-* `scripts/`: `preparse_queries.py`, `build_msrvtt_refbank.py`, `build_coco_refbank.py`, `eval_negbench_msrvtt.py`, `run_v16_overnight_eval.py`, `run_v16_final_eval.py`, `run_v16_coco_eval.py`.
+* `scripts/`: `preparse_queries.py`, `build_msrvtt_refbank.py`, `build_coco_refbank.py`, `eval_negbench_msrvtt.py`, `eval_negbench_coco.py`, `run_v16_overnight_eval.py`, `run_v16_final_eval.py`, `run_v16_coco_eval.py`.
 * `tests/test_method.py`: Unit test suite (`22/22` passing).
 
 ## Run Unit Tests

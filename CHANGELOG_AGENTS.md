@@ -78,26 +78,6 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [x] `KAGGLE_WORKFLOW.md`
 - **Next Step:** Open PR closing Issue `#1`, confirm `governance-and-hygiene` and `unit-tests-cpu` pass, Squash & Merge into `main`, then proceed to controlled Kaggle `mode=eval` experiments in a separate `[EXP]` issue.
 
-## Entry #4 — 2026-12-23 | `[INFRA-OPS]` `[DOCS-SYNC]`
-- **Objective:** Add full NegBench COCO 2017 (`val2017`, `N = 5,000`) evaluation & baseline benchmarking scripts and log verified frozen `MACE-VR v15` results alongside deduplicated CLIP-family baselines in the SSOT ledger and `README.md`.
-- **Exact File Diffs:**
-  - Canonical `method/*.py` modules: ZERO modifications (`git diff origin/main -- method/*.py` remains empty).
-  - `method/scripts/eval_negbench_coco.py` (new): NegBench COCO 2017 runner strictly reusing frozen `MACE-VR v15` modules with zero-leakage `train2017` RefBank construction, vectorized single-image fast path, live equivalence assertions against `pipeline.retrieve_videos`, and incremental checkpoint saving.
-  - `scripts/run_coco_baselines.py` (new): Standalone NegBench COCO 2017 baseline runner evaluating OpenAI CLIP (`B/32`, `B/16`, `L/14`), NegCLIP (`B/32`), ConCLIP (`B/32`, `B/16`), and CC12M-NegFull Drive checkpoints (`parent/name` deduplication fix included).
-  - `experiments/runs/coco_v15_results.json` (new): Structured run record conforming to `experiments/runs/schema.json` (`run_id = coco-v15-2026-12-23`).
-  - `experiments/EXPERIMENT_LEDGER.md`: Added Section 4 with deduplicated NegBench COCO 2017 Retrieval (`25,013` `R-Neg`, `25,014` `R-Std`) and MCQ (`N = 5,914`) tables.
-  - `README.md`: Added Verified Results on NegBench COCO 2017 tables, fairness/cache notes, and updated Repository Structure entries.
-- **Verification Results:**
-  - Runtime equivalence check (`ViT-B/16` MCQ vs. unmodified `pipeline.retrieve_videos`): `PASSED (max diff = 9.81e-08)`.
-  - OpenAI CLIP `ViT-B/32` cross-check against published NegBench CVPR 2025 numbers: `R-Neg@1 24.95%` vs. `25.0%`, `MCQ Overall 39.26%` vs. `39.2%`, `MCQ Neg 6.84%` vs. `6.6%`.
-  - Hygiene: Large COCO cache artifacts (`coco_parsed_cache.jsonl` `11 MB`, `coco_refbank_vit-b-32.pt` `196.6 MB`, `coco_refbank_vit-b-16.pt` `773.1 MB`) intentionally excluded from Git per `.gitignore` and `pr-gate.yml` (`< 5 MB`, no binaries).
-  - Local CI checks (`py_compile`, `scripts/audit_repo_consistency.py`, `method/tests/test_method.py`): Verified prior to commit.
-- **Sync Status:**
-  - [x] `README.md`
-  - [x] `experiments/EXPERIMENT_LEDGER.md`
-  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no new citations added)
-  - [ ] `KAGGLE_WORKFLOW.md` (N/A — MSR-VTT workflow unchanged)
-- **Next Step:** Open a PR from `exp/coco-v15-eval` into `main`, verify green `governance-and-hygiene` and `unit-tests-cpu` checks, Squash & Merge, and publish COCO cache artifacts (`coco_cache/`) via Kaggle Dataset or Google Drive.
 ## Entry #4 — 2026-12-22 | `[ALGO-CHANGE]` `[BUGFIX]` `[INFRA-OPS]`
 - **Objective:** Implement backward-compatible `MACE-VR v16` control flags and scoring upgrades (Issue `#3`) preserving exact `v15` defaults byte-for-byte, add 5 focused `v16` unit tests, build the crash-proof 7-config overnight Kaggle evaluation runner (`method/scripts/run_v16_overnight_eval.py`), and launch `thangtran07/mace-vr-negbench-msrvtt` using frozen `thangtran07/mace-vr-msrvtt-cache`.
 - **Exact File Diffs:**
@@ -187,6 +167,27 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [x] `KAGGLE_WORKFLOW.md`
 - **Next Step:** Merge PR `#8` into `main` via Squash & Merge, sync local `main`, and handle stale/conflicting PR `#5` (`exp/coco-v15-eval`) transparently without silently discarding unique work.
 
+## Entry #7b — 2026-12-23 (Merged 2026-12-24 via PR #5) | `[INFRA-OPS]` `[DOCS-SYNC]`
+- **Objective:** Add full NegBench COCO 2017 (`val2017`, `N = 5,000`) evaluation & baseline benchmarking scripts and log verified frozen `MACE-VR v15` results alongside deduplicated CLIP-family baselines in the SSOT ledger and `README.md`. *(Re-indexed from duplicate `Entry #4` into chronological merge order between Entry #7 and Entry #8 without altering existing entry numbers.)*
+- **Exact File Diffs:**
+  - Canonical `method/*.py` modules: ZERO modifications (`git diff origin/main -- method/*.py` remains empty).
+  - `method/scripts/eval_negbench_coco.py` (new): NegBench COCO 2017 runner strictly reusing frozen `MACE-VR v15` modules with zero-leakage `train2017` RefBank construction, vectorized single-image fast path, live equivalence assertions against `pipeline.retrieve_videos`, and incremental checkpoint saving.
+  - `scripts/run_coco_baselines.py` (new): Standalone NegBench COCO 2017 baseline runner evaluating OpenAI CLIP (`B/32`, `B/16`, `L/14`), NegCLIP (`B/32`), ConCLIP (`B/32`, `B/16`), and CC12M-NegFull Drive checkpoints (`parent/name` deduplication fix included).
+  - `experiments/runs/coco_v15_results.json` (new): Structured run record conforming to `experiments/runs/schema.json` (`run_id = coco-v15-2026-12-23`).
+  - `experiments/EXPERIMENT_LEDGER.md`: Added Section 4 with deduplicated NegBench COCO 2017 Retrieval (`25,013` `R-Neg`, `25,014` `R-Std`) and MCQ (`N = 5,914`) tables.
+  - `README.md`: Added Verified Results on NegBench COCO 2017 tables, fairness/cache notes, and updated Repository Structure entries.
+- **Verification Results:**
+  - Runtime equivalence check (`ViT-B/16` MCQ vs. unmodified `pipeline.retrieve_videos`): `PASSED (max diff = 9.81e-08)`.
+  - OpenAI CLIP `ViT-B/32` cross-check against published NegBench CVPR 2025 numbers: `R-Neg@1 24.95%` vs. `25.0%`, `MCQ Overall 39.26%` vs. `39.2%`, `MCQ Neg 6.84%` vs. `6.6%`.
+  - Hygiene: Large COCO cache artifacts (`coco_parsed_cache.jsonl` `11 MB`, `coco_refbank_vit-b-32.pt` `196.6 MB`, `coco_refbank_vit-b-16.pt` `773.1 MB`) intentionally excluded from Git per `.gitignore` and `pr-gate.yml` (`< 5 MB`, no binaries).
+  - Local CI checks (`py_compile`, `scripts/audit_repo_consistency.py`, `method/tests/test_method.py`): Verified prior to commit.
+- **Sync Status:**
+  - [x] `README.md`
+  - [x] `experiments/EXPERIMENT_LEDGER.md`
+  - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no new citations added)
+  - [ ] `KAGGLE_WORKFLOW.md` (N/A — MSR-VTT workflow unchanged)
+- **Next Step:** Open a PR from `exp/coco-v15-eval` into `main`, verify green `governance-and-hygiene` and `unit-tests-cpu` checks, Squash & Merge, and publish COCO cache artifacts (`coco_cache/`) via Kaggle Dataset or Google Drive.
+
 ## Entry #8 — 2026-12-25 | `[EXP]` `[DOCS-SYNC]`
 - **Objective:** Archive full NegBench PASCAL VOC2007 4-choice MCQ evaluation (`N = 5,031`, `4,951` unique test images) comparing frozen `MACE-VR` (`v15_canonical` & `v16_final`, `ViT-B/32` & `ViT-B/16`) against raw frozen OpenAI CLIP (`ViT-B/32`, `ViT-B/16`, `ViT-L/14`) and all 5 canonical fine-tuned baselines (`NegCLIP`, `ConCLIP B/32 & B/16`, `CLIP + CC12M-NegFull`, `NegCLIP + CC12M-NegFull`) using strict `train.txt`-only zero-leakage RefBanks (`0` overlap with `val.txt` and `test.txt`), without modifying `method/*.py`.
 - **Exact File Diffs:**
@@ -205,3 +206,26 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [ ] `docs/CITATIONS_REGISTRY.md` (N/A — no new external citations)
   - [ ] `KAGGLE_WORKFLOW.md` (N/A — Colab evaluation run, no Kaggle kernel change)
 - **Next Step:** Push `exp/9-voc2007-benchmark` to fork, open PR closing Issue `#9`, verify green `pr-gate.yml` CI (`governance-and-hygiene` and `unit-tests-cpu`), and await maintainer review/merge.
+
+## Entry #9 — 2026-12-26 | `[DOCS-SYNC]` `[INFRA-OPS]`
+- **Objective:** Harmonize repository documentation, audit trail numbering, bibliographic registry, VOC2007 report errata, and automated consistency checks strictly against canonical SSOT (`method/config.py`, `experiments/runs/*`) under Issue `#11`, without modifying `method/*.py` or immutable `experiments/runs/*` artifacts.
+- **Exact File Diffs:**
+  - `method/*.py` & `experiments/runs/*`: ZERO modifications.
+  - `README.md`: Translated Quickstart to English (replacing dead `moha23/NegBench` URL with `m1k2zoo/negbench`), aligned VRAM and `V_eval = 12` specs with SSOT, clarified COCO `(1f)` note and `v15` vs `v16_final` section labeling, deduplicated `Repository Structure` bullets (removed stale `12/12` and `v15` lines, added `eval_negbench_coco.py` and `v16_final_voc2007`), and refreshed `KAGGLE_WORKFLOW.md` summary.
+  - `method/README.md`: Added `eval_negbench_coco.py` to the `scripts/` listing.
+  - `CHANGELOG_AGENTS.md`: Moved PR `#5`'s duplicate `Entry #4` into chronological merge order as `Entry #7b` (between Entry `#7` and Entry `#8`) and appended `Entry #9`.
+  - `experiments/EXPERIMENT_LEDGER.md`: Clarified legacy `v15` dual-scale label (`Geometric-Mean Dual-Scale`), populated verified `MACE-VR v15` `16f-Std` (`35.10% / 56.20%`) from `vitb16_v15_canonical_16f.json`, added transparent legacy-provenance caveats for `coco_v15_results.json`, and inserted full 64-char VOC2007 `parsed_cache_sha256`.
+  - `experiments/reports/v16_final_voc2007/REPORT.md`: Updated H1 OpenAI CLIP Negative range from `3.35–4.01%` to `2.22–4.01%` (matching Table 4.1 across all 3 backbones) and added transparent same-backbone COCO comparison errata (`+8.09 pp` `B/32`, `+8.70 pp` `B/16` vs. `v16_final Indep` COCO).
+  - `docs/CITATIONS_REGISTRY.md`: Added active datasets (`COCO 2017`, `PASCAL VOC2007`) and missing baseline/SOTA references (`NegationCLIP`, `CC12M-NegFull`, `SpaceVLM`, `EC`, `PeakPatch`) tagged `[VERIFY BEFORE PAPER SUBMISSION]` wherever venue/authors are not independently verified in-repo.
+  - `scripts/audit_repo_consistency.py`: Added duplicate `## Entry #` detection in `CHANGELOG_AGENTS.md`, generalized ledger indexing enforcement to every `experiments/reports/<run_id>/REPORT.md`, and blocked dead `moha23/NegBench` links in `README.md` and `KAGGLE_WORKFLOW.md`.
+- **Verification Results:**
+  - `py_compile`: PASS (`scripts/audit_repo_consistency.py`)
+  - `unittest`: PASS (`22/22` tests)
+  - `scripts/audit_repo_consistency.py`: PASS (`0` violations)
+  - `git diff origin/main -- method/ experiments/runs/`: Empty (`0` lines changed)
+- **Sync Status:**
+  - [x] `README.md`
+  - [x] `experiments/EXPERIMENT_LEDGER.md`
+  - [x] `docs/CITATIONS_REGISTRY.md`
+  - [x] `KAGGLE_WORKFLOW.md` (verified clean, no edits needed)
+- **Next Step:** Open PR closing Issue `#11`, verify green `pr-gate.yml` CI, Squash & Merge into `main`, delete merged feature branch and redundant local ancestor branch `backup/pre-origin-main-sync`, and sync local `main`.
