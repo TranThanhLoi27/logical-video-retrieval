@@ -229,3 +229,25 @@ Follow the mandatory template in [`AGENTS.md`](AGENTS.md#6-mandatory-post-edit-h
   - [x] `docs/CITATIONS_REGISTRY.md`
   - [x] `KAGGLE_WORKFLOW.md` (verified clean, no edits needed)
 - **Next Step:** Open PR closing Issue `#11`, verify green `pr-gate.yml` CI, Squash & Merge into `main`, delete merged feature branch and redundant local ancestor branch `backup/pre-origin-main-sync`, and sync local `main`.
+
+## Entry #10 — 2026-12-26 | `[INFRA-OPS]` `[DOCS-SYNC]`
+- **Objective:** Prepare complete experimental asset package for Paper Section 4 (`Experiments`, Springer LNCS `12.2 cm` / `4.80 in`, `splncs04.bst`) on branch `exp/paper-section4-assets` without modifying frozen `method/*.py`: dataset/RefBank/errata audit, verified BibTeX database, GPU runners for Gaps 2A–2D & qualitative mining (staged and pushed to Kaggle), LNCS vector PDF figures (`fig1`–`fig3` rendered, `fig4` auto-ready), and consolidated `section4_ssot.json`.
+- **Exact File Diffs:**
+  - `method/*.py`: ZERO modifications (`git diff main -- method/` empty).
+  - `scripts/paper_eval/` (new): `audit_dataset_stats.py`, `run_coco_25k_v16_final.py`, `run_msrvtt_mcq_baselines.py`, `run_component_ablation.py`, `run_efficiency_and_val_check.py`, `mine_qualitative_cases.py`, `stage_kaggle_paper_kernels.py`, `pull_kaggle_paper_results.py`, `generate_lncs_figures.py`, `build_section4_ssot.py`.
+  - `experiments/paper_assets/` (new): `dataset_stats.json` (incl. 8 internal consistency errata items), `section4_ssot.json`, `GPU_RUN_INSTRUCTIONS.md`.
+  - `paper_assets/references.bib` (new): 24 primary-source-verified BibTeX entries formatted for `splncs04.bst`.
+  - `docs/CITATIONS_REGISTRY.md`: Updated with verified venues/pages/DOIs/author lists; fixed critical wrong arXiv ID on `NAES` (`arXiv:2611.08331` -> `arXiv:2611.15047`).
+  - `paper_assets/Figures/` (new): `fig1_retrieval_frontier.{pdf,png}`, `fig2_mcq_template_balance.{pdf,png}`, `fig3_scientific_diagnostics.{pdf,png}` (exact `4.80 in` width, `pdf.fonttype=42`, visually inspected).
+- **Verification Results:**
+  - `py_compile`: PASS (all scripts in `scripts/paper_eval/`)
+  - `unittest`: PASS (`22/22` tests in `2.402s`)
+  - `scripts/audit_repo_consistency.py`: PASS (`0` violations)
+  - `git diff main -- method/`: Empty (`0` lines changed)
+  - Kaggle cloud push: `thangtran07/mace-vr-paper-eval-scripts` (`ready`), `thangtran07/mace-vr-paper-msrvtt` v1 (`QUEUED`), `thangtran07/mace-vr-paper-coco-voc` v1 (`QUEUED`).
+- **Sync Status:**
+  - [ ] `README.md` (pending Kaggle GPU runs completion)
+  - [ ] `experiments/EXPERIMENT_LEDGER.md` (pending Kaggle GPU runs completion)
+  - [x] `docs/CITATIONS_REGISTRY.md`
+  - [ ] `KAGGLE_WORKFLOW.md` (N/A — new standalone paper eval kernels documented in `experiments/paper_assets/GPU_RUN_INSTRUCTIONS.md`)
+- **Next Step:** Once Kaggle kernels complete (or Colab fallback runs), execute `python scripts/paper_eval/pull_kaggle_paper_results.py` to populate `v16_final_coco_25k`, `v16_final_msrvtt_mcq_baselines`, `v16_final_component_ablation`, `efficiency_profile.json`, `qualitative_cases_*.json`, final `fig1`–`fig4` PDFs, and updated `section4_ssot.json`; visually inspect `fig1`–`fig4` PNGs before drafting LaTeX Section 4.
