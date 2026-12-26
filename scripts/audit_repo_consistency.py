@@ -228,11 +228,47 @@ def check_experiment_reports_and_runs() -> List[str]:
     ledger_path = REPO_ROOT / "experiments" / "EXPERIMENT_LEDGER.md"
     if ledger_path.exists():
         ledger_text = ledger_path.read_text(encoding="utf-8")
-        if "experiments/reports/v16_overnight/REPORT.md" not in ledger_text and "reports/v16_overnight/REPORT.md" not in ledger_text:
-            violations.append("[REPORTING] experiments/EXPERIMENT_LEDGER.md must index experiments/reports/v16_overnight/REPORT.md")
+        for run_dir in sorted(reports_root.iterdir()):
+            if not run_dir.is_dir():
+                continue
+            run_id = run_dir.name
+            if (
+                f"experiments/reports/{run_id}/REPORT.md" not in ledger_text
+                and f"reports/{run_id}/REPORT.md" not in ledger_text
+            ):
+                violations.append(
+                    f"[REPORTING] experiments/EXPERIMENT_LEDGER.md must index experiments/reports/{run_id}/REPORT.md"
+                )
     else:
         violations.append("[REPORTING] Missing experiments/EXPERIMENT_LEDGER.md")
 
+    return violations
+
+
+CHANGELOG_ENTRY_RE = re.compile(r"^##\s+Entry\s+#([0-9]+[A-Za-z]?)\b", re.MULTILINE)
+OBSOLETE_URLS = ("github.com/moha23/NegBench",)
+
+
+def check_docs_and_changelog_consistency() -> List[str]:
+    """Catch duplicate changelog entry IDs and known-dead repository URLs."""
+    violations: List[str] = []
+    cl_path = REPO_ROOT / "CHANGELOG_AGENTS.md"
+    if cl_path.exists():
+        ids = CHANGELOG_ENTRY_RE.findall(cl_path.read_text(encoding="utf-8"))
+        seen = set()
+        for eid in ids:
+            if eid in seen:
+                violations.append(f"[DOCS] Duplicate CHANGELOG_AGENTS.md heading: Entry #{eid}")
+            seen.add(eid)
+
+    for rel in ("README.md", "KAGGLE_WORKFLOW.md"):
+        p = REPO_ROOT / rel
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8")
+        for dead in OBSOLETE_URLS:
+            if dead in text:
+                violations.append(f"[BROKEN-REF] {rel} contains obsolete dead URL: {dead}")
     return violations
 
 
@@ -244,6 +280,7 @@ def main() -> int:
     violations.extend(check_method_structure())
     violations.extend(check_kaggle_metadata_cache_source())
     violations.extend(check_experiment_reports_and_runs())
+    violations.extend(check_docs_and_changelog_consistency())
 
     if violations:
         print(f"AUDIT FAILED - {len(violations)} violation(s) found:", file=sys.stderr)

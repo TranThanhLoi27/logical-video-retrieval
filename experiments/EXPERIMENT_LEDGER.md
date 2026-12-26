@@ -24,7 +24,7 @@ Transcribed from canonical `origin/main` `README.md` and `RESEARCH_WORKLOG.md` (
 | `legacy-v12` | `z_A` centered + `min_t` invariant | `19.70% / 33.90% / 42.20%` | `19.00% / 31.40% / 37.20%` | `0.10%` | `60.40%` *(93.13% / 52.88% / 35.98%)* | Ret `30:44` + MCQ `04:47` |
 | `legacy-v13` | `16f` + Top-1/3 Stage 1 | `35.00% / 57.30% / 68.40%` | `31.10% / 51.90% / 63.30%` | `0.00%` | — | `60.9m` |
 | `legacy-v14` | Vectorized Stage 2 `int8` | `35.00% / 57.30% / 68.40%` | `31.90% / 53.90% / 64.80%` | `0.00%` | — | `16.2m` |
-| `legacy-v15` | `NACLIP` + `AutoOrth` + `Fisher` | `34.90% / 56.80% / 68.20%` | **`34.90% / 56.70% / 68.10%`** | `0.00%` | — | `19.0m` |
+| `legacy-v15` | `NACLIP` + `AutoOrth` + `GeomMean` *(labeled "Fisher" in legacy logs)* | `34.90% / 56.80% / 68.20%` | **`34.90% / 56.70% / 68.10%`** | `0.00%` | — | `19.0m` |
 
 **Counterfactual Negation Check (`legacy-v15`, $N = 200$):** `Clean max_V = 0.1921` vs. `Violated max_V = 0.7023`, `ScoreDropRate = 92.00%`.
 
@@ -90,13 +90,15 @@ Transcribed from canonical `origin/main` `README.md` and `RESEARCH_WORKLOG.md` (
 | CLIP + CC12M-NegFull | `ViT-B/32` | Yes (~70M) | `25.70% / 48.30% / 57.70%` | `27.00% / 49.90% / 59.90%` | `28.70% / 52.70%` |
 | NegCLIP + CC12M-NegFull | `ViT-B/32` | Yes (~70M) | `29.70% / 54.70% / 63.90%` | `29.50% / 55.80% / 64.20%` | `33.70% / 57.20%` |
 | NegCLIP | `ViT-B/32` | Yes | `30.40% / 53.90% / 65.00%` | `32.20% / 56.00% / 65.10%` | `34.10% / 58.50%` |
-| **`MACE-VR v15` (Ours)** | **`ViT-B/16`** | **No (Frozen)** | — | **`34.90% / 56.70% / 68.10%`** | — |
+| **`MACE-VR v15` (Ours)** | **`ViT-B/16`** | **No (Frozen)** | — | **`34.90% / 56.70% / 68.10%`** | `35.10% / 56.20%` |
 
 ---
 
 ## 4. NegBench COCO 2017 Image Benchmark (`val2017`, `N = 5,000` images)
 
 Run record: [`experiments/runs/coco_v15_results.json`](runs/coco_v15_results.json) (`run_id = coco-v15-2026-12-23`, zero-leakage `train2017` RefBank of `2,000` images with `captions_train2017.json`, `0%` vision training; identical HF/Drive duplicates of `ConCLIP B/32` and `NegCLIP B/32` merged).
+
+> **Legacy Provenance Note (Immutable Pre-Three-Tier Record):** `coco_v15_results.json` was archived prior to Three-Tier enforcement (`AGENTS.md` §10) and therefore remains immutable with its original fields: short commit hash (`"b896bcb"`), placeholder off-Git cache digests (`"stored-on-drive-pending-hash"`), `wall_clock_sec: 0`, and legacy label `"Fisher-Dual-Scale"` (which denotes **Geometric-Mean Dual-Scale Agreement** `dual_scale_mode="geom_mean"` in `v15`/`v16_final`). For the official frozen **`v16_final`** COCO 2017 run with full 40-char SHA, `per_query_hits.json`, and visual-dependence controls, see Section 2c above.
 
 ### 4.1. Retrieval (`25,013` `R-Neg` & `25,014` `R-Std` queries)
 
@@ -137,7 +139,7 @@ Run record: [`experiments/runs/coco_v15_results.json`](runs/coco_v15_results.jso
 ## 5. NegBench PASCAL VOC2007 Image MCQ Benchmark (`test.txt`, `N = 5,031`)
 
 - **Full Report:** [`experiments/reports/v16_final_voc2007/REPORT.md`](reports/v16_final_voc2007/REPORT.md)
-- **Raw Immutable JSONs:** [`experiments/runs/v16_final_voc2007/`](runs/v16_final_voc2007/) (`commit = c894a1cedc7c292bad4db349c943f6451af682dd`, strict 3-way split: `RefBank = 2,000 / 2,501` strictly from `VOC2007 train.txt` with XML object captions; `val.txt = 2,510` untouched; `test.txt = 4,952` eval; `0` overlap; `parsed_cache_sha256 = b1d42fe91ba89be4...`, `100.0%` coverage).
+- **Raw Immutable JSONs:** [`experiments/runs/v16_final_voc2007/`](runs/v16_final_voc2007/) (`commit = c894a1cedc7c292bad4db349c943f6451af682dd`, strict 3-way split: `RefBank = 2,000 / 2,501` strictly from `VOC2007 train.txt` with XML object captions; `val.txt = 2,510` untouched; `test.txt = 4,952` eval; `0` overlap; `parsed_cache_sha256 = b1d42fe91ba89be4923edb5b897433401a52ae00a0f052f73b55050e00c5c389`, `100.0%` coverage).
 
 | Method | Backbone | Fine-tuned? | `Perm24` Indep | Positive (`682`) | Hybrid (`2,228`) | Negative (`2,121`) | `NegViol↓` (Neg) | `NegViol↓` (N+H) | `Cond(All)` Diag |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|

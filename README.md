@@ -1,36 +1,36 @@
 # MACE-VR 2.0-Frame: Training-Free Logical Video & Frame Retrieval
 
-A training-free framework for open-vocabulary **logical video & frame retrieval with complex negation** on consumer **8 GB GPUs** (peak verification VRAM $\le 1.6\text{ GB}$).
+A training-free framework for open-vocabulary **logical video & frame retrieval with complex negation** on consumer **8 GB GPUs** (`ViT-B/32` full 5k-image cache peak `2.02 GB`; `ViT-B/16` peak `6.90 GB` on T4; `<= 2 GB` byte-budgeted cache cap planned for `v17`).
 
 ---
 
 ## Architecture Highlights
 - **Method 1 — Structured Query Decomposer ([`method/method1_decomposer.py`](method/method1_decomposer.py)):** Uses `Qwen/Qwen2.5-3B-Instruct` (4-shot NegBench prompt) or local GGUF + deterministic double-negation folding + WordNet WSD taxonomic conflict guard + post-parse repair to split raw queries into affirmative anchor $A$ and atomic negative constraints $\{B_k, \mathcal{H}_k, C_k^{\text{keep}}, \mathcal{E}_{\text{lex}}, \text{rel}_k, \text{scope}_k\}$.
 - **Multi-Tile Voronoi & ClearCLIP Surgery ([`method/tiling_voronoi.py`](method/tiling_voronoi.py), [`method/clearclip_extractor.py`](method/clearclip_extractor.py)):** Zero-crop multi-tile windowing ($\ge 22.0\%$ overlap) with exact Voronoi patch ownership and residual/FFN-free ClearCLIP $QQ^\top$ $1\times 1$ visual features, aligned `cosine = 1.000` on the `[CLS]` stream with `open_clip`.
-- **Stage 1 & Stage 2 Calibration ([`method/calibration_bank.py`](method/calibration_bank.py), [`method/spatial_grounding.py`](method/spatial_grounding.py), [`method/scoring_pipeline.py`](method/scoring_pipeline.py)):** Vectorized Stage 1 Z-score filtering, deduplicated round-robin $V_{\text{eval}} = 10$ frame selection, subject-anchored spatial grounding, non-parametric empirical $p$-value `RefBank` (`int8 + fp16` scale), squared-hinge + Noisy-OR fusion, and `UNSATISFIABLE` gating.
+- **Stage 1 & Stage 2 Calibration ([`method/calibration_bank.py`](method/calibration_bank.py), [`method/spatial_grounding.py`](method/spatial_grounding.py), [`method/scoring_pipeline.py`](method/scoring_pipeline.py)):** Vectorized Stage 1 Z-score filtering, deduplicated round-robin $V_{\text{eval}} = 12$ frame selection, subject-anchored spatial grounding, non-parametric empirical $p$-value `RefBank` (`int8 + fp16` scale), squared-hinge + Noisy-OR fusion, and `UNSATISFIABLE` gating.
 
 ---
 
-## Quickstart: Hướng dẫn cài đặt & chạy từ đầu
+## Quickstart: Setup & Reproduction
 
-### 1. Clone repo & cài đặt thư viện
+### 1. Clone & install dependencies
 ```bash
 git clone https://github.com/TranThanhLoi27/logical-video-retrieval.git
 cd logical-video-retrieval
 pip install -r method/requirements.txt
 ```
 
-### 2. Chạy kiểm thử đơn vị (không cần tải video/GPU)
+### 2. Run unit tests (CPU-only, no videos/GPU required)
 ```bash
 python -m unittest method/tests/test_method.py -v
 ```
 
-### 3. Chuẩn bị dữ liệu `NegBench` + `MSR-VTT`
-1. Tải video `MSRVTT_Videos.zip` từ HuggingFace (`https://huggingface.co/datasets/friedrichor/MSR-VTT/resolve/main/MSRVTT_Videos.zip`) và giải nén vào `datasets/msrvtt/` (sao cho có các file `datasets/msrvtt/video/video*.mp4`).
-2. Tải repo/CSV đánh giá của [NegBench (CVPR 2025)](https://github.com/moha23/NegBench) đặt vào `datasets/negbench/data/evaluation data/videos/` (`msr_vtt_retrieval_rephrased_llama.csv` và `msr_vtt_mcq_rephrased_llama.csv`).
+### 3. Prepare `NegBench` + `MSR-VTT` data
+1. Download `MSRVTT_Videos.zip` from HuggingFace (`https://huggingface.co/datasets/friedrichor/MSR-VTT/resolve/main/MSRVTT_Videos.zip`) and extract into `datasets/msrvtt/` (yielding `datasets/msrvtt/video/video*.mp4`).
+2. Download the official [NegBench (CVPR 2025)](https://github.com/m1k2zoo/negbench) evaluation CSVs into `datasets/negbench/data/evaluation data/videos/` (`msr_vtt_retrieval_rephrased_llama.csv` and `msr_vtt_mcq_rephrased_llama.csv`).
 
-### 4. Chạy Method 1 — Tách câu truy vấn bằng LLM (`Qwen2.5-3B-Instruct`)
-Chạy offline 1 lần để tách toàn bộ câu truy vấn ra `datasets/cache/parsed_cache.jsonl` (tự tải WordNet & model `Qwen/Qwen2.5-3B-Instruct` từ HuggingFace, sau đó giải phóng GPU):
+### 4. Run Method 1 — Offline query decomposition (`Qwen2.5-3B-Instruct`)
+Run once offline to parse all queries into `datasets/cache/parsed_cache.jsonl` (downloads WordNet & `Qwen/Qwen2.5-3B-Instruct` from HuggingFace, then frees GPU VRAM):
 ```bash
 python -m method.scripts.preparse_queries \
   --retrieval-csv "datasets/negbench/data/evaluation data/videos/msr_vtt_retrieval_rephrased_llama.csv" \
@@ -40,7 +40,7 @@ python -m method.scripts.preparse_queries \
   --batch-size 32
 ```
 
-### 5. Dựng kho hiệu chuẩn `Calibration RefBank` (2,000 video train không rò rỉ test)
+### 5. Build zero-leakage `Calibration RefBank` (2,000 non-test videos)
 ```bash
 python -m method.scripts.build_msrvtt_refbank \
   --video-dir datasets/msrvtt/video \
@@ -50,9 +50,9 @@ python -m method.scripts.build_msrvtt_refbank \
   --device cuda
 ```
 
-### 6. Chạy đánh giá `NegBench MSR-VTT` (Retrieval & MCQ)
+### 6. Run `NegBench MSR-VTT` evaluation (Retrieval & MCQ)
 ```bash
-# Đánh giá Retrieval (1,000 video)
+# Retrieval (1,000 videos)
 python -m method.scripts.eval_negbench_msrvtt \
   --task retrieval \
   --video-dir datasets/msrvtt/video \
@@ -61,7 +61,7 @@ python -m method.scripts.eval_negbench_msrvtt \
   --parsed-cache datasets/cache/parsed_cache.jsonl \
   --device cuda
 
-# Đánh giá MCQ 4 lựa chọn (1,000 video)
+# 4-choice MCQ (1,000 videos)
 python -m method.scripts.eval_negbench_msrvtt \
   --task mcq \
   --video-dir datasets/msrvtt/video \
@@ -109,7 +109,7 @@ python -m method.scripts.eval_negbench_msrvtt \
 | **MACE-VR `v16` (`ViT-B/16`, 4f)** | **Ours** | **Training-free** | **0** | **Fully OOD** | **31.92** | **56.28** | **32.7** | **57.2** |
 | **MACE-VR `v16` (`ViT-B/16`, 16f)** | **Ours** | **Training-free** | **0** | **Fully OOD** | **31.92** | **56.28** | **35.4** | **57.4** |
 
-*`R-Std` preservation: COCO `R-Std@1/5/10` = `29.80/54.34/66.48` (`B/32`) and `32.54/56.56/67.38` (`B/16`); MSR-VTT `R-Std@1/5/10` = `32.1/55.7/66.8` (`B/32 16f`) and `36.2/57.4/68.5` (`B/16 16f`). Note: NAES Table 18 retrieval (`30.0/58.3` COCO, `33.3/56.7` MSR-VTT) is measured on a 60-sample manual subset and is not directly comparable to full 5,000-image / 1,000-video benchmarks.*
+*`COCO` is single-frame (`1f`), so `COCO R@1/R@5` values are identical across the `4f` and `16f` MSR-VTT rows. `R-Std` preservation: COCO `R-Std@1/5/10` = `29.80/54.34/66.48` (`B/32`) and `32.54/56.56/67.38` (`B/16`); MSR-VTT `R-Std@1/5/10` = `32.1/55.7/66.8` (`B/32 16f`) and `36.2/57.4/68.5` (`B/16 16f`). Note: NAES Table 18 retrieval (`30.0/58.3` COCO, `33.3/56.7` MSR-VTT) is measured on a 60-sample manual subset and is not directly comparable to full 5,000-image / 1,000-video benchmarks.*
 
 ### Table 2 — Negation MCQ SOTA Comparison (`COCO 2017` `N=5,914` & `MSR-VTT` `N=1,000`)
 
@@ -150,9 +150,9 @@ python -m method.scripts.eval_negbench_msrvtt \
 
 ---
 
-## Verified Results on NegBench COCO 2017 (`val2017`, `N = 5,000` images)
+## Baseline & Historical Snapshot: NegBench COCO 2017 (`v15`, `val2017`, `N = 5,000` images)
 
-Zero-leakage evaluation of frozen **`MACE-VR v15`** (`0%` vision training; `RefBank` built from `2,000` `train2017` images + `captions_train2017.json`) vs. OpenAI CLIP and fine-tuned baselines using identical `val2017` splits (`25,013` `R-Neg`, `25,014` `R-Std`, `5,914` MCQ). Full provenance in [`experiments/runs/coco_v15_results.json`](experiments/runs/coco_v15_results.json) and [`experiments/EXPERIMENT_LEDGER.md`](experiments/EXPERIMENT_LEDGER.md).
+Zero-leakage evaluation of frozen **`MACE-VR v15`** (pre-`v16_final` reference; `0%` vision training; `RefBank` built from `2,000` `train2017` images + `captions_train2017.json`) vs. OpenAI CLIP and fine-tuned baselines using identical `val2017` splits (`25,013` `R-Neg`, `25,014` `R-Std`, `5,914` MCQ). Full provenance and legacy-record caveats in [`experiments/runs/coco_v15_results.json`](experiments/runs/coco_v15_results.json) and [`experiments/EXPERIMENT_LEDGER.md`](experiments/EXPERIMENT_LEDGER.md). For the official frozen **`v16_final`** COCO results (`29.82%/31.92% R@1`, `68.38%/70.07% Indep`, `77.60%/78.47% Cond`), see Tables 1–2 above and [`experiments/reports/v16_final/REPORT.md`](experiments/reports/v16_final/REPORT.md).
 
 ### Retrieval (`R-Neg` & `R-Std`, `5,000` images)
 
@@ -215,15 +215,11 @@ Strict 3-way split (`RefBank`: `2,000 / 2,501` strictly from `VOC2007 train.txt`
 
 ## Repository Structure
 - `method/` — Core implementation (`config.py`, `method1_decomposer.py`, `tiling_voronoi.py`, `clearclip_extractor.py`, `calibration_bank.py`, `spatial_grounding.py`, `scoring_pipeline.py`, `pipeline.py`)
-- `method/scripts/` — Offline LLM decomposer (`preparse_queries.py`), RefBank builder (`build_msrvtt_refbank.py`), NegBench MSR-VTT runner (`eval_negbench_msrvtt.py`), and NegBench COCO 2017 runner (`eval_negbench_coco.py`)
-- `scripts/run_coco_baselines.py` — Standalone NegBench COCO 2017 baseline benchmark runner (OpenAI CLIP, NegCLIP, ConCLIP, and CC12M-NegFull Drive checkpoints)
-- `method/tests/test_method.py` — Unit tests (12/12 passing) verifying mathematical invariants, NACLIP smoothing, & parser guards
-- `kaggle_bundle/kernel/run_mace_vr.py` — Self-contained Kaggle GPU runner (`v15`)
-- `kaggle_bundle/baselines_kernel/run_baselines.py` — NegBench 4-frame vs 16-frame baseline comparison runner
-- `method/scripts/` — Offline LLM decomposer (`preparse_queries.py`), RefBank builders (`build_msrvtt_refbank.py`, `build_coco_refbank.py`), and evaluation runners (`eval_negbench_msrvtt.py`, `run_v16_overnight_eval.py`, `run_v16_final_eval.py`, `run_v16_coco_eval.py`)
+- `method/scripts/` — Offline LLM decomposer (`preparse_queries.py`), RefBank builders (`build_msrvtt_refbank.py`, `build_coco_refbank.py`), and evaluation runners (`eval_negbench_msrvtt.py`, `eval_negbench_coco.py`, `run_v16_overnight_eval.py`, `run_v16_final_eval.py`, `run_v16_coco_eval.py`)
+- `scripts/` — Governance & standalone utilities (`audit_repo_consistency.py`, `git_hooks.py`, `install_git_hooks.py`, `run_coco_baselines.py`)
 - `method/tests/test_method.py` — Unit tests (`22/22` passing) verifying mathematical invariants, NACLIP smoothing, Blom null centering, multi-backbone grid sizes, dual-mode MCQ, and parser guards
-- `kaggle_bundle/` — Reproducible Kaggle GPU runners (`kernel/run_mace_vr.py`, `coco_kernel/run_mace_vr_coco.py`, `baselines_kernel/run_baselines.py`)
-- `experiments/reports/` & `experiments/runs/` — Three-tier immutable reports, TA brief, and raw JSON outputs (`v16_overnight`, `v16_final`)
+- `kaggle_bundle/` — Reproducible Kaggle GPU runners (`kernel/run_mace_vr.py`, `coco_kernel/run_mace_vr_coco.py`, `baselines_kernel/run_baselines.py`) and staging helper (`prepare_bundle.py`)
+- `experiments/reports/` & `experiments/runs/` — Three-tier immutable reports, TA brief, and raw JSON outputs (`v16_overnight`, `v16_final`, `v16_final_voc2007`, plus legacy `coco_v15_results.json`)
 - `RESEARCH_WORKLOG.md` — Persistent experiment chronicle, weakness diagnoses, & literature log
 - `report.md` — Technical methodology report (synced with `v16_final_balanced`)
 
@@ -233,4 +229,4 @@ Strict 3-way split (`RefBank`: `2,000 / 2,501` strictly from `VOC2007 train.txt`
 - [`CHANGELOG_AGENTS.md`](CHANGELOG_AGENTS.md) — Chronological agent change log
 - [`experiments/EXPERIMENT_LEDGER.md`](experiments/EXPERIMENT_LEDGER.md) — Structured experiment provenance ledger
 - [`docs/CITATIONS_REGISTRY.md`](docs/CITATIONS_REGISTRY.md) — Verified citations and external baseline provenance
-- [`KAGGLE_WORKFLOW.md`](KAGGLE_WORKFLOW.md) — Standardized Kaggle Pass-1 preprocessing and `--pull-cache` workflow
+- [`KAGGLE_WORKFLOW.md`](KAGGLE_WORKFLOW.md) — Standardized Kaggle Pass-1 preprocessing, cache sync, and `v16_final` evaluation pipelines
